@@ -141,11 +141,11 @@ namespace sjtu
             case 't': // 纯纯我们自己添加的，为了zt
                 return {ActionKind::None, std::nullopt, std::nullopt, ActionType::Max};
             case '"':
-                return {ActionKind::Waiting_Argument, std::nullopt, std::nullopt, std::nullopt,Mode::Normal,'"'};
+                return {ActionKind::Waiting_Argument, std::nullopt, std::nullopt, std::nullopt, Mode::Normal, '"'};
             case 'v':
-                return {ActionKind::ShiftMode, std::nullopt,std::nullopt, std::nullopt, Mode::Visual};
+                return {ActionKind::ShiftMode, std::nullopt, std::nullopt, std::nullopt, Mode::Visual};
             case 'V':
-                return {ActionKind::ShiftMode, std::nullopt,std::nullopt, std::nullopt, Mode::Visual_Line};
+                return {ActionKind::ShiftMode, std::nullopt, std::nullopt, std::nullopt, Mode::Visual_Line};
             default:
                 break;
             }
@@ -181,7 +181,7 @@ namespace sjtu
         {
             if (editoraction_1.count_.has_value() && *(editoraction_1.count_) > 0) // 数字合并
             {
-                if (*editoraction_1.count_ > (size_t)(1 << 28))
+                if ((*editoraction_1.count_) * 10 + *(editoraction_2.count_) > Count_MAX)
                 {
                     throw std::runtime_error("Error:Too large!");
                     return true;

@@ -90,6 +90,7 @@ namespace sjtu
             break;
         case Motion::Goto_Front:
             MoveLeft(buffer, cursor_.column_);
+            desired_column_=0;
             break;
         case Motion::Goto_Back:
             MoveRight(buffer, buffer.GetLineAt(cursor_.row_).size());
@@ -99,6 +100,7 @@ namespace sjtu
                 MoveDown(buffer, 1);
                 MoveRight(buffer, buffer.GetLineAt(cursor_.row_).size());
             }
+            desired_column_=(size_t)1<<28;
             break;
         case Motion::Go_Down_Line: // 这项我们要求只在光标在行末调用
             if (cursor_.row_ + 1 != buffer.GetLineCount())
@@ -302,7 +304,7 @@ namespace sjtu
         remaining_count_=std::nullopt;//行动数置零s
         SetCursor(buffer,start_pos,true);
         size_t steps{0};//防止一些奇妙的死循环
-        while(cursor_<end_pos&&steps<(size_t)(1<<30))
+        while(cursor_<end_pos&&steps<=(size_t)Count_MAX)
         {
             if(cursor_.row_<buffer.GetLineCount()&&cursor_.column_<buffer.GetLineAt(cursor_.row_).size())
                 buffer.ReplaceCharacter(cursor_.row_,cursor_.column_,c);

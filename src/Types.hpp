@@ -11,6 +11,8 @@ Types.hpp
 namespace sjtu
 {
 
+    extern size_t Count_MAX;
+
     struct Position
     {
         // Buffer中的行号和字符下标;插入模式的column_可以等于该行长度
