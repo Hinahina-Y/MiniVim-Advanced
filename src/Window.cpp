@@ -259,8 +259,10 @@ namespace sjtu
             switch (motion)
             {
             case Motion::Down:
-                if (count > 100)
-                    count = 100;
+                if (count > 100 ||count<=0)
+                {
+                    throw std::runtime_error("WRONG counts");
+                }
                 count = count * buffer.GetLineCount() / 100;
                 if (count == 0)
                     count++;
@@ -304,7 +306,7 @@ namespace sjtu
         remaining_count_=std::nullopt;//行动数置零s
         SetCursor(buffer,start_pos,true);
         size_t steps{0};//防止一些奇妙的死循环
-        while(cursor_<end_pos&&steps<=(size_t)Count_MAX)
+        while(cursor_<end_pos&&steps<=Count_MAX)
         {
             if(cursor_.row_<buffer.GetLineCount()&&cursor_.column_<buffer.GetLineAt(cursor_.row_).size())
                 buffer.ReplaceCharacter(cursor_.row_,cursor_.column_,c);

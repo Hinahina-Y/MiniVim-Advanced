@@ -14,8 +14,6 @@ Command.hpp
 namespace sjtu
 {
 
-    size_t Count_MAX=1000000;
-
     // ActionKind是给NormalMode的用户命令的简单枚举类
     enum class ActionKind
     {

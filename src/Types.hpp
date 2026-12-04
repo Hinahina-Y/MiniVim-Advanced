@@ -11,7 +11,7 @@ Types.hpp
 namespace sjtu
 {
 
-    extern size_t Count_MAX;
+    inline const size_t Count_MAX=1000000;
 
     struct Position
     {
