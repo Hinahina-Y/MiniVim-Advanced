@@ -182,8 +182,19 @@ namespace sjtu
         bool check_motion = editoraction_.kind_ == ActionKind::Move || editoraction_.kind_ == ActionKind::Delete ||
                             editoraction_.kind_ == ActionKind::Copy || editoraction_.kind_ == ActionKind::Indent ||
                             editoraction_.kind_ == ActionKind::Unindent;
-        if (check_motion && editoraction_.motion_.has_value() &&
-            window_.MotionFailed(buffer_, *editoraction_.motion_, count))
+        bool motion_failed = false;
+        if (check_motion && editoraction_.motion_.has_value())
+        {
+            motion_failed = window_.MotionFailed(buffer_, *editoraction_.motion_, count);
+            if (editoraction_.type_ == ActionType::Ordinary)
+            {
+                if (*editoraction_.motion_ == Motion::Down && window_.GetCursor().row_ + 1 >= buffer_.GetLineCount())
+                    motion_failed = true;
+                if (*editoraction_.motion_ == Motion::Up && window_.GetCursor().row_ == 0)
+                    motion_failed = true;
+            }
+        }
+        if (motion_failed)
         {
             Largely_Reset();
             return;
@@ -251,7 +262,7 @@ namespace sjtu
                     if (temporary_register.Execute_copy(buffer_, window_, editoraction_))
                         register_[editoraction_.argument_name_].addRegister(std::move(temporary_register)); // 先把要删除的元素拷入寄存器
                     window_.SetCursor(buffer_, now_cursor, false);                                          // 光标复位
-                    window_.ApplyDelete(buffer_, *editoraction_.motion_, editoraction_.type_, count);       // 真正的删除操作
+                    window_.ApplyDelete(buffer_, *editoraction_.motion_, editoraction_.type_, count, editoraction_.into_mode_ == Mode::Insert); // 真正的删除操作
                     window_.SetCursor(buffer_, window_.GetCursor(), editoraction_.into_mode_ == Mode::Insert);
                     window_.EnsureCursorVisible(buffer_);
                     DealUndoList(now_cursor);
@@ -747,17 +758,32 @@ namespace sjtu
     void Editor::LeaveInsert()
     {
         // 从插入位置回到Normal模式的字符位置:不在行首时先左移一列,再限制光标范围
-        if (editoraction_.count_.has_value() && *editoraction_.count_ > 1 && Insert_Keys_.size() > 0)
+        if (editoraction_.count_.has_value() && *editoraction_.count_ > 1)
         {
-            if (editoraction_.kind_ == ActionKind::InsertBefore && editoraction_.motion_ == Motion::Up)
-                Insert_Keys_.push_back({KeyCode::Enter, '\r'});
-            size_t count = 1, expect_count = *editoraction_.count_;
+            size_t expect_count = *editoraction_.count_;
+            bool insert_above = editoraction_.kind_ == ActionKind::InsertBefore &&
+                                editoraction_.motion_ == Motion::Up;
             editoraction_ = {};
-            while (count < expect_count)
+            if (insert_above)
             {
-                for (size_t index = 0; index < Insert_Keys_.size(); index++)
-                    HandleInsert(Insert_Keys_[index]);
-                count++;
+                for (size_t repetition = 1; repetition < expect_count; repetition++)
+                {
+                    size_t row = window_.GetCursor().row_;
+                    buffer_.SplitLine(row, buffer_.GetLineAt(row).size());
+                    window_.SetCursor(buffer_, {row + 1, 0}, true);
+                    for (size_t index = 0; index < Insert_Keys_.size(); index++)
+                        HandleInsert(Insert_Keys_[index]);
+                }
+            }
+            else if (Insert_Keys_.size() > 0)
+            {
+                size_t count = 1;
+                while (count < expect_count)
+                {
+                    for (size_t index = 0; index < Insert_Keys_.size(); index++)
+                        HandleInsert(Insert_Keys_[index]);
+                    count++;
+                }
             }
         }
         Insert_Keys_.clear();

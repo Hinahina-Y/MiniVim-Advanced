@@ -350,8 +350,7 @@ namespace sjtu
                 count = (buffer.GetLineCount() / 100) * count + ((buffer.GetLineCount() % 100) * count + 99) / 100;
                 [[fallthrough]];
             case Motion::Goto_First_Noblank:
-                SetCursor(buffer, {count - 1, 0}, false);
-                ApplyMotion(buffer, Motion::Goto_First_Noblank, 1);
+                SetCursorToFirstNoblank(buffer, count - 1);
                 break;
             }
             break;
@@ -359,8 +358,7 @@ namespace sjtu
             switch (motion)
             {
             case Motion::Goto_First_Noblank:
-                SetCursor(buffer, {buffer.GetLineCount() - 1, 0}, false);
-                ApplyMotion(buffer, Motion::Goto_First_Noblank, 1);
+                SetCursorToFirstNoblank(buffer, buffer.GetLineCount() - 1);
                 break;
             }
             break;
@@ -415,41 +413,104 @@ namespace sjtu
     }
 
 
-    void Window::ApplyDelete(Buffer &buffer, Motion motion, std::optional<ActionType> type, size_t count)
+    void Window::SetCursorToFirstNoblank(const Buffer &buffer, size_t row)
+    {
+        if (row >= buffer.GetLineCount())
+            row = buffer.GetLineCount() - 1;
+        const std::string &line = buffer.GetLineAt(row);
+        size_t column = 0;
+        while (column < line.size() && (line[column] == ' ' || line[column] == '\t'))
+            column++;
+        if (column == line.size() && !line.empty())
+            column = line.size() - 1;
+        SetCursor(buffer, {row, column}, false);
+        desired_column_ = BufferColumnToRenderColumn(line, column);
+    }
+
+    void Window::DeleteLineRange(Buffer &buffer, size_t first_row, size_t end_row, bool Is_Change)
+    {
+        size_t line_count = buffer.GetLineCount();
+        if (first_row >= line_count || end_row <= first_row)
+            return;
+        if (end_row > line_count)
+            end_row = line_count;
+        bool all = first_row == 0 && end_row == line_count;
+        buffer.EraseLines(first_row, end_row);
+        if (Is_Change)
+        {
+            if (!all)
+                buffer.InsertLines(first_row, std::vector<std::string>{""});
+            size_t row = std::min(first_row, buffer.GetLineCount() - 1);
+            SetCursor(buffer, {row, 0}, true);
+            desired_column_ = 0;
+        }
+        else
+        {
+            SetCursorToFirstNoblank(buffer, std::min(first_row, buffer.GetLineCount() - 1));
+        }
+    }
+
+    void Window::ApplyDelete(Buffer &buffer, Motion motion, std::optional<ActionType> type, size_t count, bool Is_Change)
     {
         if (!type.has_value())
             return;
 
-        switch (*type) // 其实各种type的处理逻辑都是一样的，先根据motion移动到对应位置，再删去移动过程途径的字符，不同type和motion只有细微区别，但是时间不足以去把所有逻辑统一了，只能先复制代码重复了。
+        switch (*type)
         {
         case ActionType::Ordinary:
         {
             switch (motion)
             {
-            case Motion::Go_Delete: // dd
-                ApplyMotion(buffer, Motion::Goto_Front, 1);
-                buffer.EraseLines(cursor_.row_, cursor_.row_ + count);
+            case Motion::Go_Delete:
+            {
+                size_t first_row = cursor_.row_;
+                DeleteLineRange(buffer, first_row, first_row + count, Is_Change);
                 break;
-            case Motion::Goto_Back: // D
+            }
+            case Motion::Goto_Back: // D/C
                 buffer.EraseLines(cursor_.row_ + 1, cursor_.row_ + count);
                 buffer.EraseCharacters(cursor_.row_, cursor_.column_, buffer.GetLineAt(cursor_.row_).size());
                 break;
             case Motion::Goto_Front:
                 buffer.EraseCharacters(cursor_.row_, 0, cursor_.column_);
+                SetCursor(buffer, {cursor_.row_, 0}, false);
                 break;
+            case Motion::Goto_First_Noblank:
+            case Motion::Goto_First_NonSpace:
+            {
+                Position previous_cursor_ = cursor_;
+                ApplyMotion(buffer, motion, 1);
+                Position target = cursor_;
+                if (target != previous_cursor_)
+                {
+                    Position start = target < previous_cursor_ ? target : previous_cursor_;
+                    Position end = target < previous_cursor_ ? previous_cursor_ : target;
+                    buffer.EraseCharacters(start.row_, start.column_, end.row_, end.column_);
+                    SetCursor(buffer, start, false);
+                }
+                break;
+            }
             case Motion::Left:
             case Motion::Right:
             case Motion::Left_allow_crossline:
                 DeleteCharacters(buffer, motion, count);
                 break;
             case Motion::Up:
-                ApplyMotion(buffer, Motion::Goto_Front, 1);
-                buffer.EraseLines(cursor_.row_ - count, cursor_.row_ + 1);
+            {
+                if (cursor_.row_ == 0)
+                    break;
+                size_t first_row = count >= cursor_.row_ ? 0 : cursor_.row_ - count;
+                DeleteLineRange(buffer, first_row, cursor_.row_ + 1, Is_Change);
                 break;
+            }
             case Motion::Down:
-                ApplyMotion(buffer, Motion::Goto_Front, 1);
-                buffer.EraseLines(cursor_.row_, cursor_.row_ + count + 1);
+            {
+                if (cursor_.row_ + 1 >= buffer.GetLineCount())
+                    break;
+                size_t first_row = cursor_.row_;
+                DeleteLineRange(buffer, first_row, first_row + count + 1, Is_Change);
                 break;
+            }
             }
             break;
         }
@@ -457,27 +518,36 @@ namespace sjtu
         case ActionType::WORD:
         {
             Position previous_cursor_{cursor_};
-            switch (motion)
+            bool isWORD = *type == ActionType::WORD;
+            Motion effective_motion = motion;
+            if (Is_Change && effective_motion == Motion::Right)
+            {
+                const std::string &line = buffer.GetLineAt(cursor_.row_);
+                bool on_blank = cursor_.column_ >= line.size() || line[cursor_.column_] == ' ' || line[cursor_.column_] == '\t';
+                if (!on_blank)
+                    effective_motion = Motion::Down;
+            }
+            switch (effective_motion)
             {
             case Motion::Left:
-                ApplyMoveword(buffer, motion, *type == ActionType::WORD, count);
-                buffer.EraseCharacters(cursor_.row_, cursor_.column_, previous_cursor_.row_, previous_cursor_.column_);
-                cursor_.column_++;
-                SetCursor(buffer, cursor_, false);
+            case Motion::Up:
+                ApplyMoveword(buffer, effective_motion, isWORD, count);
+                if (cursor_ < previous_cursor_)
+                {
+                    buffer.EraseCharacters(cursor_.row_, cursor_.column_, previous_cursor_.row_, previous_cursor_.column_);
+                    SetCursor(buffer, cursor_, false);
+                }
                 break;
             case Motion::Right:
-                ApplyMoveword(buffer, motion, *type == ActionType::WORD, count);
-                buffer.EraseCharacters(previous_cursor_.row_, previous_cursor_.column_, cursor_.row_, cursor_.column_);
-                SetCursor(buffer, previous_cursor_, false);
-                break;
-            case Motion::Up:
-                ApplyMoveword(buffer, motion, *type == ActionType::WORD, count);
-                buffer.EraseCharacters(cursor_.row_, cursor_.column_ + 1, previous_cursor_.row_, previous_cursor_.column_);
-                cursor_.column_++;
-                SetCursor(buffer, cursor_, false);
+                ApplyMoveword(buffer, effective_motion, isWORD, count);
+                if (previous_cursor_ < cursor_)
+                {
+                    buffer.EraseCharacters(previous_cursor_.row_, previous_cursor_.column_, cursor_.row_, cursor_.column_);
+                    SetCursor(buffer, previous_cursor_, false);
+                }
                 break;
             case Motion::Down:
-                ApplyMoveword(buffer, motion, *type == ActionType::WORD, count);
+                ApplyMoveword(buffer, effective_motion, isWORD, count);
                 buffer.EraseCharacters(previous_cursor_.row_, previous_cursor_.column_, cursor_.row_, cursor_.column_ + 1);
                 SetCursor(buffer, previous_cursor_, false);
                 break;
@@ -485,30 +555,19 @@ namespace sjtu
             break;
         }
         case ActionType::To:
-        case ActionType::Max: // Delete Max行为未定义，所以直接归结到JumpMAX里，节省分类成本
+        case ActionType::Max:
         {
-            Position previous_cursor_{cursor_};
+            Position previous_cursor_ = cursor_;
             ApplyJumpto(buffer, motion, *type, count);
-            if (cursor_.row_ >= previous_cursor_.row_)
-            {
-                buffer.EraseLines(previous_cursor_.row_, cursor_.row_ + 1);
-                SetCursor(buffer, {previous_cursor_.row_, 0}, false);
-            }
-            else
-            {
-                buffer.EraseLines(cursor_.row_, previous_cursor_.row_ + 1);
-                SetCursor(buffer, {cursor_.row_, 0}, false);
-            }
+            Position start = previous_cursor_ < cursor_ ? previous_cursor_ : cursor_;
+            Position end = previous_cursor_ < cursor_ ? cursor_ : previous_cursor_;
+            DeleteLineRange(buffer, start.row_, end.row_ + 1, Is_Change);
             break;
         }
         case ActionType::Delete: // Del
         {
-            switch (motion)
-            {
-            case Motion::Right:
+            if (motion == Motion::Right)
                 DeleteCharacters(buffer, motion, count);
-                break;
-            }
             break;
         }
         case ActionType::Match:

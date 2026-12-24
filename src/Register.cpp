@@ -10,13 +10,15 @@ namespace sjtu
 {
     void Register::Copy_into_Reg(const Buffer &buffer, Position start_pos, Position end_pos) // 复制[start,end)位置的值
     {
-        if (end_pos < start_pos)
+        if (end_pos < start_pos || start_pos == end_pos)
             return;
         reg_kind = RegKind::charReg;//强制变为列型
         size_t row = start_pos.row_, index = 0;
         if (row == end_pos.row_)
         {
-            reg2_.push_back(buffer.GetLineAt(row).substr(start_pos.column_, end_pos.column_ - start_pos.column_));
+            std::string content = buffer.GetLineAt(row).substr(start_pos.column_, end_pos.column_ - start_pos.column_);
+            if (!content.empty())
+                reg2_.push_back(content);
             return;
         }
         while (row < end_pos.row_ && row < buffer.GetLineCount())
@@ -145,8 +147,17 @@ namespace sjtu
             case Motion::Right:
             case Motion::Up:
             case Motion::Down:
+            {
                 set_reg_kind(RegKind::charReg);
-                temporary_window.ApplyMoveword(buffer, *editoraction.motion_, *editoraction.type_ == ActionType::WORD, count);
+                Motion effective_motion = *editoraction.motion_;
+                if (editoraction.into_mode_ == Mode::Insert && effective_motion == Motion::Right)
+                {
+                    const std::string &line = buffer.GetLineAt(window.GetCursor().row_);
+                    bool on_blank = window.GetCursor().column_ >= line.size() || line[window.GetCursor().column_] == ' ' || line[window.GetCursor().column_] == '\t';
+                    if (!on_blank)
+                        effective_motion = Motion::Down;
+                }
+                temporary_window.ApplyMoveword(buffer, effective_motion, *editoraction.type_ == ActionType::WORD, count);
                 if (temporary_window.GetCursor() < window.GetCursor())
                 {
                     Position temp_cursor;
@@ -154,12 +165,17 @@ namespace sjtu
                     window.SetCursor(buffer, temporary_window.GetCursor(), true);
                     temporary_window.SetCursor(buffer, temp_cursor, true);
                 }
-                Copy_into_Reg(buffer, window.GetCursor(), temporary_window.GetCursor());
+                Position end_pos = temporary_window.GetCursor();
+                if (effective_motion == Motion::Down)
+                    end_pos.column_++;
+                Copy_into_Reg(buffer, window.GetCursor(), end_pos);
                 window.SetCursor(buffer, window.GetCursor(), false);
                 return !(reg2_.empty());
             }
+            }
             break;
         case ActionType::To:
+        case ActionType::Max:
             set_reg_kind(RegKind::lineReg);
             temporary_window.ApplyJumpto(buffer, *editoraction.motion_, *editoraction.type_, count);
             if (temporary_window.GetCursor() < window.GetCursor())

@@ -44,7 +44,7 @@ namespace sjtu
         void EnsureCursorVisible(const Buffer &buffer);
         void AdjustViewport(const Buffer &buffer, Motion motion, ActionType type, size_t count);
 
-        void ApplyDelete(Buffer &buffer, Motion motion, std::optional<ActionType> type, size_t count);
+        void ApplyDelete(Buffer &buffer, Motion motion, std::optional<ActionType> type, size_t count, bool Is_Change);
         void ApplyIndent(Buffer &buffer, Motion motion, std::optional<ActionType> type, bool Is_Indent, size_t count);
         void ApplyIndentRange(Buffer &buffer, size_t first_row, size_t last_row, bool Is_Indent);
         void ApplySearch(Buffer &buffer, Motion motion, std::string search_string, size_t count);
@@ -68,6 +68,8 @@ namespace sjtu
         void MoveUp(const Buffer &buffer, size_t count);
         void MoveDown(const Buffer &buffer, size_t count);
         void DeleteCharacters(Buffer &buffer, Motion motion, size_t count); // 一个更为具体的delete操作
+        void DeleteLineRange(Buffer &buffer, size_t first_row, size_t end_row, bool Is_Change);
+        void SetCursorToFirstNoblank(const Buffer &buffer, size_t row);
 
         Position cursor_{};        // Buffer中的光标位置
         Viewport viewport_{};      // 正文可见区域及其滚动偏移
