@@ -69,7 +69,7 @@ namespace sjtu
                     if (index + 1 < reg2_.size())
                     {
                         buffer.SplitLine(window.GetCursor().row_, window.GetCursor().column_);
-                        window.ApplyMotion(buffer, Motion::Go_Down_Line);
+                        window.ApplyMotion(buffer, Motion::Go_Down_Line, 1);
                     }
                     index++;
                 }
@@ -112,7 +112,7 @@ namespace sjtu
                 return !(reg2_.empty());
             case Motion::Up:
                 set_reg_kind(RegKind::lineReg);
-                window.ApplyMotion(buffer, Motion::Up);
+                window.ApplyMotion(buffer, Motion::Up, count);
                 window.SetCursor(buffer, window.GetCursor(), false);
                 Copy_into_Reg(buffer, window.GetCursor().row_, temporary_window.GetCursor().row_ + 1);
                 return !(reg2_.empty());
@@ -121,9 +121,10 @@ namespace sjtu
             case Motion::Goto_Front:
             case Motion::Goto_Back:
             case Motion::Goto_First_Noblank:
+            case Motion::Goto_First_NonSpace:
             case Motion::Left_allow_crossline:
                 set_reg_kind(RegKind::charReg);
-                temporary_window.ApplyMotion(buffer, *editoraction.motion_);
+                temporary_window.ApplyMotion(buffer, *editoraction.motion_, count);
                 if (temporary_window.GetCursor() < window.GetCursor())
                 {
                     std::swap(temporary_window, window);
@@ -145,7 +146,7 @@ namespace sjtu
             case Motion::Up:
             case Motion::Down:
                 set_reg_kind(RegKind::charReg);
-                temporary_window.ApplyMoveword(buffer, *editoraction.motion_, *editoraction.type_ == ActionType::WORD);
+                temporary_window.ApplyMoveword(buffer, *editoraction.motion_, *editoraction.type_ == ActionType::WORD, count);
                 if (temporary_window.GetCursor() < window.GetCursor())
                 {
                     Position temp_cursor;
@@ -160,7 +161,7 @@ namespace sjtu
             break;
         case ActionType::To:
             set_reg_kind(RegKind::lineReg);
-            temporary_window.ApplyJumpto(buffer, *editoraction.motion_, *editoraction.type_);
+            temporary_window.ApplyJumpto(buffer, *editoraction.motion_, *editoraction.type_, count);
             if (temporary_window.GetCursor() < window.GetCursor())
             {
                 Position temp_cursor;
@@ -211,13 +212,13 @@ namespace sjtu
             if (editoraction.motion_ == Motion::Left)
             {
                 paste_outo_buffer(buffer, window, window.GetCursor(), count);
-                window.ApplyMotion(buffer, Motion::Goto_Front);
+                window.ApplyMotion(buffer, Motion::Goto_Front, 1);
             }
             else if (editoraction.motion_ == Motion::Right)
             {
                 paste_outo_buffer(buffer, window, {window.GetCursor().row_ + 1, window.GetCursor().column_}, count);
                 window.SetCursor(buffer, {window.GetCursor().row_ + 1, window.GetCursor().column_}, false);
-                window.ApplyMotion(buffer, Motion::Goto_Front);
+                window.ApplyMotion(buffer, Motion::Goto_Front, 1);
             }
         }
         window.SetCursor(buffer, window.GetCursor(), false);

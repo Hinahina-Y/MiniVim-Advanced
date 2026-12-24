@@ -8,6 +8,7 @@ Command.hpp
 #include <optional>
 #include <filesystem>
 
+#include "Count.hpp"
 #include "Key.hpp"
 #include "Types.hpp"
 
@@ -64,30 +65,44 @@ namespace sjtu
         // 在Advanced部分中你很可能需要添加新的字段,比如std::optional<Count> count_{};
     };
 
-    
-
     class NormalModeParser
     {
         // 这个类用来处理用户按键的输入,对于Basic部分,每传入一个key你都可以让它生成一个完整的EditorAction(因为我们目前只支持单按键指令)
-        // 在Advanced部分你很可能需要给已有接口添加多按键的逻辑/添加新的接口
+        // 在Advanced部分中你很可能需要给已有接口添加多按键的逻辑/添加新的接口
     public:
         // 把用户传入的新的key喂给parser,从parser生成当前的EditorAction,稍后转给Editor执行
         // 这是核心接口,适合扩展和沿用
         EditorAction Feed(KeyEvent key);
-        void Merge_editoraction(EditorAction &editoraction_1, const EditorAction &editoraction_2); // 将旧的指令与新的指令合并
-        void Reset_editoraction(EditorAction &editoraction_1);
+        void Reset();
+        void SetMode(Mode mode);
+        bool Pending() const;
 
     private:
-        // 两个辅助函数,从motion/actionkind直接生成对应editoraction,只对某些简单的情形生效.比如h,我们可以根据motion直接得到editoraction为{ActionKind::Move, Motion::h};
-        // 这两个接口相当局限,在Advanced中你完全可以不管这两个接口,自己创建更方便的函数来辅助Feed函数
-        bool Merge_editoraction_number(EditorAction &editoraction_1, const EditorAction &editoraction_2); // 处理指令数字部分的合并
-        bool Merge_editoraction_delete(EditorAction &editoraction_1, const EditorAction &editoraction_2); // 处理指令delete部分的合并
-        bool Merge_editoraction_indent(EditorAction &editoraction_1, const EditorAction &editoraction_2); // 处理指令缩进部分的合并
-        bool Merge_editoraction_copy(EditorAction &editoraction_1, const EditorAction &editoraction_2);   // 处理指令Copy部分的合并
-        EditorAction GenerateMotion(Motion motion);
-        EditorAction GenerateCommand(ActionKind kind);
+        enum class PendingPrefix
+        {
+            None,
+            G,
+            Z,
+            Register,
+        };
+
+        EditorAction FeedCommand(KeyEvent key);
+        EditorAction FeedOperator(KeyEvent key);
+        EditorAction FeedG(KeyEvent key);
+        EditorAction FeedZ(KeyEvent key);
+        EditorAction Finish(EditorAction action, std::optional<size_t> count);
+        EditorAction FinishOperator(Motion motion, ActionType type, std::optional<size_t> count);
+        std::optional<size_t> PrefixCount() const;
+        bool InVisual() const;
+
+        CountSlot prefix_count_{};
+        CountSlot operator_count_{};
+        std::optional<char> operator_{};
+        PendingPrefix pending_prefix_{PendingPrefix::None};
+        std::optional<char> register_name_{};
+        Mode mode_{Mode::Normal};
     };
-    
+
     inline bool operator==(const EditorAction &a, const EditorAction &b)
     {
         return a.kind_ == b.kind_ && a.motion_ == b.motion_ && a.count_ == b.count_ && a.type_ == b.type_ && a.into_mode_ == b.into_mode_ && a.argument_name_ == b.argument_name_;

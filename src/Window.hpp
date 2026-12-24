@@ -27,12 +27,14 @@ namespace sjtu
         void Resize(ScreenSize terminal_size);
 
         void ApplyMotion(const Buffer &buffer, Motion motion);
+        bool ApplyMotion(const Buffer &buffer, Motion motion, size_t count);
+        bool MotionFailed(const Buffer &buffer, Motion motion, size_t count);
 
-        void ApplyMoveword(const Buffer &buffer, Motion motion, bool rule_type);
+        void ApplyMoveword(const Buffer &buffer, Motion motion, bool rule_type, size_t count);
 
-        void ApplyJumpto(const Buffer &buffer, Motion motion, ActionType type);
+        void ApplyJumpto(const Buffer &buffer, Motion motion, ActionType type, size_t count);
 
-        void ApplyShift(Buffer &buffer, Motion motion);
+        void ApplyShift(Buffer &buffer, Motion motion, size_t count);
         void ApplyReplace(Buffer &buffer,char c,Position start_pos,Position end_pos);//[start,end)
         
 
@@ -40,14 +42,14 @@ namespace sjtu
         Position String_searching(const Buffer &buffer, Motion motion, std::string search_string);
 
         void EnsureCursorVisible(const Buffer &buffer);
-        void AdjustViewport(const Buffer &buffer, Motion motion, ActionType type);
+        void AdjustViewport(const Buffer &buffer, Motion motion, ActionType type, size_t count);
 
-        void ApplyDelete(Buffer &buffer, Motion motion, std::optional<ActionType> type);
-        void ApplyIndent(Buffer &buffer, Motion motion, std::optional<ActionType> type, bool Is_Indent);
-        void ApplySearch(Buffer &buffer, Motion motion, std::string search_string);
+        void ApplyDelete(Buffer &buffer, Motion motion, std::optional<ActionType> type, size_t count);
+        void ApplyIndent(Buffer &buffer, Motion motion, std::optional<ActionType> type, bool Is_Indent, size_t count);
+        void ApplyIndentRange(Buffer &buffer, size_t first_row, size_t last_row, bool Is_Indent);
+        void ApplySearch(Buffer &buffer, Motion motion, std::string search_string, size_t count);
 
 
-        void RenewCount(std::optional<size_t> expected_count); // 更新window里的剩余count值
         void Renew_Lastparser(char lastparser);                // 记录上一个按键
         void Renew_Lastparser();                               // 清空按键记录
         std::string GetBottomValue() const;
@@ -65,13 +67,12 @@ namespace sjtu
         void MoveRight(const Buffer &buffer, size_t count);
         void MoveUp(const Buffer &buffer, size_t count);
         void MoveDown(const Buffer &buffer, size_t count);
-        void DeleteCharacters(Buffer &buffer, Motion motion); // 一个更为具体的delete操作
+        void DeleteCharacters(Buffer &buffer, Motion motion, size_t count); // 一个更为具体的delete操作
 
         Position cursor_{};        // Buffer中的光标位置
         Viewport viewport_{};      // 正文可见区域及其滚动偏移
         size_t desired_column_{0}; // 上下移动时希望保持的显示列,经过短行时也保留这个目标
 
-        std::optional<size_t> remaining_count_{};  // 记录留存的数字
         std::optional<std::string> Last_parser_{}; // 记录之前的按键
 
         Position anchor_; // 用于Visual Mode，记录锚点

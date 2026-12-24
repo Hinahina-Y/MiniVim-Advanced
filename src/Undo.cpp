@@ -172,8 +172,8 @@ namespace sjtu
         message_ += "  " + undo_list[undo_position_ - 1].GetUndoTime(undo_list[previous_position - 1].GetTimeTag());
         undo_list[undo_position_ - 1].ApplyUndo(buffer_, window_);
         window_.SetCursor(buffer_, window_.GetCursor(), false);
-        window_.RenewCount(std::nullopt);
-        normal_parser_.Reset_editoraction(editoraction_);
+        normal_parser_.Reset();
+        editoraction_ = {};
     }
     void Editor::Handle_LineUndo()
     {
@@ -186,8 +186,8 @@ namespace sjtu
         }
         buffer_.copyLine(undo_list[undo_position_-2].GetUndoLineAt(window_.GetCursor().row_),window_.GetCursor().row_);
         window_.SetCursor(buffer_, window_.GetCursor(), false);
-        window_.RenewCount(std::nullopt);
-        normal_parser_.Reset_editoraction(editoraction_);
+        normal_parser_.Reset();
+        editoraction_ = {};
         DealUndoList(window_.GetCursor());
     }
 }

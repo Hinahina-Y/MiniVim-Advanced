@@ -77,8 +77,8 @@ namespace sjtu
     void Editor::Largely_Reset()
     {
         window_.Renew_Lastparser();
-        window_.RenewCount(std::nullopt);
-        normal_parser_.Reset_editoraction(editoraction_);
+        normal_parser_.Reset();
+        editoraction_ = {};
     }
 
     bool Editor::Processmacro()
@@ -119,6 +119,7 @@ namespace sjtu
         {
         case Mode::Normal:
             message_ = "";
+            normal_parser_.SetMode(Mode::Normal);
             if (key.code_ == KeyCode::Character)
                 window_.Renew_Lastparser(key.value_);
             if (Need_Arguments_) // 如果现在输入的字符是参数而不是操作
@@ -126,7 +127,12 @@ namespace sjtu
                 Execute_withArgument(key);
                 break;
             }
-            Execute(normal_parser_.Feed(key));
+            {
+                EditorAction action = normal_parser_.Feed(key);
+                if (action.kind_ == ActionKind::None && !normal_parser_.Pending())
+                    window_.Renew_Lastparser();
+                Execute(action);
+            }
             break;
         case Mode::Insert:
             HandleInsert(key);
@@ -136,11 +142,14 @@ namespace sjtu
             break;
         case Mode::Visual:
         case Mode::Visual_Line:
+            normal_parser_.SetMode(mode_);
             if (key.code_ == KeyCode::Character)
                 window_.Renew_Lastparser(key.value_);
             if (key.code_ == KeyCode::Escape)
             {
                 mode_ = Mode::Normal;
+                normal_parser_.SetMode(mode_);
+                window_.Renew_Lastparser();
                 break;
             }
             if (Need_Arguments_) // 如果现在输入的字符是参数而不是操作
@@ -155,31 +164,30 @@ namespace sjtu
 
     void Editor::Execute(const EditorAction &action)
     {
-        try // 检查是否有组合按键的操作
-        {
-            normal_parser_.Merge_editoraction(editoraction_, action);
-        }
-        catch (const std::runtime_error &e)
-        {
-            normal_parser_.Reset_editoraction(editoraction_);
-            message_ = e.what();
-            Largely_Reset();
+        if (action.kind_ == ActionKind::None)
             return;
-        }
-
+        editoraction_ = action;
         if (editoraction_.kind_ == ActionKind::Undefined)
         {
             Largely_Reset();
             return;
         }
-        window_.RenewCount(editoraction_.count_); // 更新含[Count]的组合按键Count值
         size_t count{1}, index{1};
         bool Modified = false;
         std::string s_line;
         Position now_cursor = window_.GetCursor();
-        count = 1;
         if (editoraction_.count_.has_value())
             count = *editoraction_.count_;
+
+        bool check_motion = editoraction_.kind_ == ActionKind::Move || editoraction_.kind_ == ActionKind::Delete ||
+                            editoraction_.kind_ == ActionKind::Copy || editoraction_.kind_ == ActionKind::Indent ||
+                            editoraction_.kind_ == ActionKind::Unindent;
+        if (check_motion && editoraction_.motion_.has_value() &&
+            window_.MotionFailed(buffer_, *editoraction_.motion_, count))
+        {
+            Largely_Reset();
+            return;
+        }
 
         // 根据Action的种类调用对应模块
         try
@@ -202,11 +210,11 @@ namespace sjtu
                 switch (*editoraction_.type_)
                 {
                 case ActionType::Ordinary:
-                    window_.ApplyMotion(buffer_, *editoraction_.motion_);
+                    window_.ApplyMotion(buffer_, *editoraction_.motion_, count);
                     break;
                 case ActionType::word:
                 case ActionType::WORD:
-                    window_.ApplyMoveword(buffer_, *editoraction_.motion_, *editoraction_.type_ == ActionType::WORD);
+                    window_.ApplyMoveword(buffer_, *editoraction_.motion_, *editoraction_.type_ == ActionType::WORD, count);
                     break;
                 case ActionType::Match:
                     Position match_pos = window_.Parenthesis_Matching(buffer_);
@@ -243,7 +251,7 @@ namespace sjtu
                     if (temporary_register.Execute_copy(buffer_, window_, editoraction_))
                         register_[editoraction_.argument_name_].addRegister(std::move(temporary_register)); // 先把要删除的元素拷入寄存器
                     window_.SetCursor(buffer_, now_cursor, false);                                          // 光标复位
-                    window_.ApplyDelete(buffer_, *editoraction_.motion_, editoraction_.type_);              // 真正的删除操作
+                    window_.ApplyDelete(buffer_, *editoraction_.motion_, editoraction_.type_, count);       // 真正的删除操作
                     window_.SetCursor(buffer_, window_.GetCursor(), editoraction_.into_mode_ == Mode::Insert);
                     window_.EnsureCursorVisible(buffer_);
                     DealUndoList(now_cursor);
@@ -255,7 +263,7 @@ namespace sjtu
             case ActionKind::Jump_To: // 确定3个参数 1.往什么方向跳跃 2.跳多少(缺省为1) 3.跳跃规则
                 if (editoraction_.motion_.has_value() && editoraction_.type_.has_value())
                 {
-                    window_.ApplyJumpto(buffer_, *editoraction_.motion_, *editoraction_.type_);
+                    window_.ApplyJumpto(buffer_, *editoraction_.motion_, *editoraction_.type_, count);
                     window_.SetCursor(buffer_, window_.GetCursor(), false); // 保险手段，虽然理论上在ApplyJumpto里已经设置好了光标
                     window_.EnsureCursorVisible(buffer_);
                     Largely_Reset();
@@ -265,7 +273,7 @@ namespace sjtu
             case ActionKind::Unindent:
                 if (editoraction_.motion_.has_value() && editoraction_.type_.has_value())
                 {
-                    window_.ApplyIndent(buffer_, *editoraction_.motion_, *editoraction_.type_, editoraction_.kind_ == ActionKind::Indent);
+                    window_.ApplyIndent(buffer_, *editoraction_.motion_, *editoraction_.type_, editoraction_.kind_ == ActionKind::Indent, count);
                     window_.SetCursor(buffer_, window_.GetCursor(), false);
                     window_.EnsureCursorVisible(buffer_);
                     DealUndoList(now_cursor);
@@ -327,7 +335,7 @@ namespace sjtu
                 Need_Arguments_ = true; // 我们需要参数，所以这次处理不掉
                 return;
             case ActionKind::Shift:
-                window_.ApplyShift(buffer_, *editoraction_.motion_);
+                window_.ApplyShift(buffer_, *editoraction_.motion_, count);
                 Largely_Reset();
                 return;
             case ActionKind::MergeLine: // 处理J
@@ -370,7 +378,7 @@ namespace sjtu
                         window_.SetCursor(buffer_, {now_cursor.row_, 0}, true);
                         break;
                     case Motion::Goto_First_Noblank:
-                        window_.ApplyMotion(buffer_, *editoraction_.motion_);
+                        window_.ApplyMotion(buffer_, *editoraction_.motion_, 1);
                         break;
                     default:
                         break;
@@ -392,10 +400,10 @@ namespace sjtu
                         Insert_Keys_.push_back({KeyCode::Enter, '\r'});
                         break;
                     case Motion::Goto_Back:
-                        window_.ApplyMotion(buffer_, *editoraction_.motion_);
+                        window_.ApplyMotion(buffer_, *editoraction_.motion_, 1);
                         break;
                     case Motion::Right:
-                        window_.ApplyMotion(buffer_, Motion::Right);
+                        window_.ApplyMotion(buffer_, Motion::Right, 1);
                     default:
                         break;
                     }
@@ -410,11 +418,13 @@ namespace sjtu
                 command_ = "";
                 commandline_mode_ = ":";
                 mode_ = Mode::CommandLine;
-                normal_parser_.Reset_editoraction(editoraction_);
+                normal_parser_.Reset();
+                editoraction_ = {};
                 return;
             case ActionKind::ShiftMode:
                 message_ = "";
                 mode_ = editoraction_.into_mode_;
+                normal_parser_.SetMode(mode_);
                 if (editoraction_.into_mode_ == Mode::Visual || editoraction_.into_mode_ == Mode::Visual_Line)
                     window_.SetAnchor(window_.GetCursor());
                 Largely_Reset();
@@ -439,15 +449,16 @@ namespace sjtu
                         return;
                     }
                     if ((*editoraction_.motion_ == Motion::Up) ^ (*last_search_motion == Motion::Left_allow_crossline))
-                        window_.ApplySearch(buffer_, Motion::Right_allow_crossline, last_search_string);
+                        window_.ApplySearch(buffer_, Motion::Right_allow_crossline, last_search_string, count);
                     else
-                        window_.ApplySearch(buffer_, Motion::Left_allow_crossline, last_search_string);
+                        window_.ApplySearch(buffer_, Motion::Left_allow_crossline, last_search_string, count);
+                    Largely_Reset();
                 }
                 return;
             case ActionKind::Adjust:
                 if (editoraction_.type_.has_value() && editoraction_.motion_.has_value())
                 {
-                    window_.AdjustViewport(buffer_, *editoraction_.motion_, *editoraction_.type_);
+                    window_.AdjustViewport(buffer_, *editoraction_.motion_, *editoraction_.type_, count);
                     Largely_Reset();
                     return;
                 }
@@ -499,7 +510,7 @@ namespace sjtu
                 if (key.code_ == KeyCode::Character)
                 {
                     window_.ApplyReplace(buffer_, key.value_, cursor_pos, {cursor_pos.row_, cursor_pos.column_ + count});
-                    window_.ApplyMotion(buffer_, Motion::Left); // 左移一位
+                    window_.ApplyMotion(buffer_, Motion::Left, 1); // 左移一位
                 }
                 else if (key.code_ == KeyCode::Enter)
                 {
@@ -508,10 +519,10 @@ namespace sjtu
                     {
                         buffer_.SplitLine(cursor_pos.row_, cursor_pos.column_ + 1);
                         buffer_.EraseCharacter(cursor_pos.row_, cursor_pos.column_ + 1);
-                        window_.ApplyMotion(buffer_, Motion::Go_Down_Line);
+                        window_.ApplyMotion(buffer_, Motion::Go_Down_Line, 1);
                         i++;
                     }
-                    window_.ApplyMotion(buffer_, Motion::Go_Up_Line);
+                    window_.ApplyMotion(buffer_, Motion::Go_Up_Line, 1);
                     window_.SetCursor(buffer_, window_.GetCursor(), false);
                     window_.EnsureCursorVisible(buffer_);
                 }
@@ -654,7 +665,7 @@ namespace sjtu
             break;
         case KeyCode::Enter:
             buffer_.SplitLine(cursor_position.row_, cursor_position.column_);
-            window_.ApplyMotion(buffer_, Motion::Go_Down_Line);
+            window_.ApplyMotion(buffer_, Motion::Go_Down_Line, 1);
             if (editoraction_.count_.has_value())
                 Insert_Keys_.push_back(key);
             // window_.SetCursor(buffer_, window_.GetCursor(), true);
@@ -664,14 +675,14 @@ namespace sjtu
             {
                 if (cursor_position.row_ != 0)
                 {
-                    window_.ApplyMotion(buffer_, Motion::Go_Up_Line);
+                    window_.ApplyMotion(buffer_, Motion::Go_Up_Line, 1);
                     buffer_.JoinLine(window_.GetCursor().row_);
                 }
             }
             else
             {
                 buffer_.EraseCharacter(cursor_position.row_, cursor_position.column_);
-                window_.ApplyMotion(buffer_, Motion::Left);
+                window_.ApplyMotion(buffer_, Motion::Left, 1);
             }
             // window_.SetCursor(buffer_, window_.GetCursor(), true);
             if (editoraction_.count_.has_value())
@@ -696,26 +707,26 @@ namespace sjtu
             break;
         case KeyCode::Character:
             buffer_.InsertCharacter(cursor_position.row_, cursor_position.column_, key.value_);
-            window_.ApplyMotion(buffer_, Motion::Right);
+            window_.ApplyMotion(buffer_, Motion::Right, 1);
             if (editoraction_.count_.has_value())
                 Insert_Keys_.push_back(key);
             // window_.SetCursor(buffer_, window_.GetCursor(), true);
             break;
         case KeyCode::ArrowLeft:
-            window_.ApplyMotion(buffer_, Motion::Left);
-            normal_parser_.Reset_editoraction(editoraction_); // 移动了，就不管count了
+            window_.ApplyMotion(buffer_, Motion::Left, 1);
+            editoraction_ = {}; // 移动了，就不管count了
             break;
         case KeyCode::ArrowRight:
-            window_.ApplyMotion(buffer_, Motion::Right);
-            normal_parser_.Reset_editoraction(editoraction_);
+            window_.ApplyMotion(buffer_, Motion::Right, 1);
+            editoraction_ = {};
             break;
         case KeyCode::ArrowUp:
-            window_.ApplyMotion(buffer_, Motion::Up);
-            normal_parser_.Reset_editoraction(editoraction_);
+            window_.ApplyMotion(buffer_, Motion::Up, 1);
+            editoraction_ = {};
             break;
         case KeyCode::ArrowDown:
-            window_.ApplyMotion(buffer_, Motion::Down);
-            normal_parser_.Reset_editoraction(editoraction_);
+            window_.ApplyMotion(buffer_, Motion::Down, 1);
+            editoraction_ = {};
             break;
         }
         return;
@@ -726,7 +737,6 @@ namespace sjtu
         // 切换到Insert模式,设置插入位置并清除旧提示;允许光标停在行尾字符之后(清除旧提示还未完成)
         message_ = "";
         command_ = "";
-        window_.RenewCount(std::nullopt);
         window_.Renew_Lastparser();
         window_.SetCursor(buffer_, window_.GetCursor(), true);
         mode_ = Mode::Insert;
@@ -742,7 +752,7 @@ namespace sjtu
             if (editoraction_.kind_ == ActionKind::InsertBefore && editoraction_.motion_ == Motion::Up)
                 Insert_Keys_.push_back({KeyCode::Enter, '\r'});
             size_t count = 1, expect_count = *editoraction_.count_;
-            normal_parser_.Reset_editoraction(editoraction_);
+            editoraction_ = {};
             while (count < expect_count)
             {
                 for (size_t index = 0; index < Insert_Keys_.size(); index++)
@@ -751,7 +761,7 @@ namespace sjtu
             }
         }
         Insert_Keys_.clear();
-        window_.ApplyMotion(buffer_, Motion::Left);
+        window_.ApplyMotion(buffer_, Motion::Left, 1);
         window_.SetCursor(buffer_, window_.GetCursor(), false);
         DealUndoList(last_cursor_);
         mode_ = Mode::Normal;
@@ -782,7 +792,7 @@ namespace sjtu
                 last_search_string = command_;
                 try
                 {
-                    window_.ApplySearch(buffer_, *last_search_motion, last_search_string);
+                    window_.ApplySearch(buffer_, *last_search_motion, last_search_string, 1);
                 }
                 catch (std::runtime_error &e)
                 {
@@ -796,7 +806,7 @@ namespace sjtu
                 last_search_string = command_;
                 try
                 {
-                    window_.ApplySearch(buffer_, *last_search_motion, last_search_string);
+                    window_.ApplySearch(buffer_, *last_search_motion, last_search_string, 1);
                 }
                 catch (std::runtime_error &e)
                 {
@@ -927,24 +937,18 @@ namespace sjtu
     void Editor::HandleVisual(KeyEvent key) // 处理Visual模式
     {
         EditorAction action = normal_parser_.Feed(key);
-        try // 检查是否有组合按键的操作
+        if (action.kind_ == ActionKind::None)
         {
-            normal_parser_.Merge_editoraction(editoraction_, action);
-        }
-        catch (const std::runtime_error &e)
-        {
-            normal_parser_.Reset_editoraction(editoraction_);
-            message_ = e.what();
-            Largely_Reset();
+            if (!normal_parser_.Pending())
+                window_.Renew_Lastparser();
             return;
         }
-
+        editoraction_ = action;
         if (editoraction_.kind_ == ActionKind::Undefined)
         {
             Largely_Reset();
             return;
         }
-        window_.RenewCount(editoraction_.count_); // 更新含[Count]的组合按键Count值
         size_t count{1}, index{1};
         bool Modified = false;
         Position now_cursor = window_.GetCursor();
@@ -973,11 +977,11 @@ namespace sjtu
                 switch (*editoraction_.type_)
                 {
                 case ActionType::Ordinary:
-                    window_.ApplyMotion(buffer_, *editoraction_.motion_);
+                    window_.ApplyMotion(buffer_, *editoraction_.motion_, count);
                     break;
                 case ActionType::word:
                 case ActionType::WORD:
-                    window_.ApplyMoveword(buffer_, *editoraction_.motion_, *editoraction_.type_ == ActionType::WORD);
+                    window_.ApplyMoveword(buffer_, *editoraction_.motion_, *editoraction_.type_ == ActionType::WORD, count);
                     break;
                 case ActionType::Match:
                     Position match_pos = window_.Parenthesis_Matching(buffer_);
@@ -1045,43 +1049,24 @@ namespace sjtu
             case ActionKind::Jump_To: // 确定3个参数 1.往什么方向跳跃 2.跳多少(缺省为1) 3.跳跃规则
                 if (editoraction_.motion_.has_value() && editoraction_.type_.has_value())
                 {
-                    window_.ApplyJumpto(buffer_, *editoraction_.motion_, *editoraction_.type_);
+                    window_.ApplyJumpto(buffer_, *editoraction_.motion_, *editoraction_.type_, count);
                     window_.EnsureCursorVisible(buffer_);
                     Largely_Reset();
                 }
                 return;
             case ActionKind::Indent:
-                if (mode_ == Mode::Visual_Line)
-                {
-                    for (size_t row = std::min(cursor_pos.row_, anchor_pos.row_); row <= std::max(cursor_pos.row_, anchor_pos.row_) && row < buffer_.GetLineCount(); row++)
-                    {
-                        buffer_.InsertCharacters(row, 0, '\t', 2 * (*editoraction_.count_));
-                        window_.RenewCount(2 * (*editoraction_.count_));
-                        window_.ApplyMotion(buffer_, Motion::Right);
-                    }
-                }
-                window_.SetCursor(buffer_, window_.GetCursor(), false);
-                window_.EnsureCursorVisible(buffer_);
-                DealUndoList(now_cursor);
-                mode_ = Mode::Normal;
-                Largely_Reset();
-                return;
             case ActionKind::Unindent:
-                if (mode_ == Mode::Visual_Line)
-                {
-                    for (size_t row = std::min(cursor_pos.row_, anchor_pos.row_); row <= std::max(cursor_pos.row_, anchor_pos.row_) && row < buffer_.GetLineCount(); row++)
-                    {
-                        buffer_.EraseIndent(row, 8 * (*editoraction_.count_));
-                        window_.RenewCount(2 * (*editoraction_.count_));
-                        window_.ApplyMotion(buffer_, Motion::Left);
-                    }
-                }
+            {
+                size_t first_row = std::min(cursor_pos.row_, anchor_pos.row_);
+                size_t last_row = std::max(cursor_pos.row_, anchor_pos.row_);
+                window_.ApplyIndentRange(buffer_, first_row, last_row, editoraction_.kind_ == ActionKind::Indent);
                 window_.SetCursor(buffer_, window_.GetCursor(), false);
                 window_.EnsureCursorVisible(buffer_);
                 DealUndoList(now_cursor);
                 mode_ = Mode::Normal;
                 Largely_Reset();
                 return;
+            }
             case ActionKind::Copy:
                 if (mode_ == Mode::Visual && window_.GetCursor() != window_.GetAnchor())
                 {
@@ -1230,7 +1215,7 @@ namespace sjtu
                         window_.SetCursor(buffer_, {now_cursor.row_, 0}, true);
                         break;
                     case Motion::Goto_First_Noblank:
-                        window_.ApplyMotion(buffer_, *editoraction_.motion_);
+                        window_.ApplyMotion(buffer_, *editoraction_.motion_, 1);
                         break;
                     default:
                         break;
@@ -1252,10 +1237,10 @@ namespace sjtu
                         Insert_Keys_.push_back({KeyCode::Enter, '\r'});
                         break;
                     case Motion::Goto_Back:
-                        window_.ApplyMotion(buffer_, *editoraction_.motion_);
+                        window_.ApplyMotion(buffer_, *editoraction_.motion_, 1);
                         break;
                     case Motion::Right:
-                        window_.ApplyMotion(buffer_, Motion::Right);
+                        window_.ApplyMotion(buffer_, Motion::Right, 1);
                     default:
                         break;
                     }
@@ -1270,17 +1255,19 @@ namespace sjtu
                 command_ = "";
                 commandline_mode_ = ":";
                 mode_ = Mode::CommandLine;
-                normal_parser_.Reset_editoraction(editoraction_);
+                normal_parser_.Reset();
+                editoraction_ = {};
                 return;
             case ActionKind::ShiftMode:
                 message_ = "";
-                mode_ = Mode::Normal;
+                mode_ = editoraction_.into_mode_;
+                normal_parser_.SetMode(mode_);
                 Largely_Reset();
                 return;
             case ActionKind::Adjust:
                 if (editoraction_.type_.has_value() && editoraction_.motion_.has_value())
                 {
-                    window_.AdjustViewport(buffer_, *editoraction_.motion_, *editoraction_.type_);
+                    window_.AdjustViewport(buffer_, *editoraction_.motion_, *editoraction_.type_, count);
                     Largely_Reset();
                     return;
                 }

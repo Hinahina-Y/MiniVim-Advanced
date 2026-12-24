@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cctype>
+#include <vector>
 
 namespace sjtu
 {
@@ -56,6 +57,88 @@ namespace sjtu
         }
     }
 
+    namespace
+    {
+        Position LastCharacter(const Buffer &buffer)
+        {
+            size_t row = buffer.GetLineCount() - 1;
+            const std::string &line = buffer.GetLineAt(row);
+            return {row, line.empty() ? 0 : line.size() - 1};
+        }
+
+        std::vector<Position> CollectWordStarts(const Buffer &buffer, bool rule_type)
+        {
+            std::vector<Position> positions;
+            for (size_t row = 0; row < buffer.GetLineCount(); row++)
+            {
+                const std::string &line = buffer.GetLineAt(row);
+                if (line.empty())
+                {
+                    positions.push_back({row, 0});
+                    continue;
+                }
+                size_t column = 0;
+                while (column < line.size())
+                {
+                    int type = Assist::WordJudge(line[column], rule_type);
+                    if (type == 0)
+                    {
+                        column++;
+                        continue;
+                    }
+                    positions.push_back({row, column});
+                    while (column < line.size() && Assist::WordJudge(line[column], rule_type) == type)
+                        column++;
+                }
+            }
+            return positions;
+        }
+
+        std::vector<Position> CollectWordEnds(const Buffer &buffer, bool rule_type, bool include_empty)
+        {
+            std::vector<Position> positions;
+            for (size_t row = 0; row < buffer.GetLineCount(); row++)
+            {
+                const std::string &line = buffer.GetLineAt(row);
+                if (line.empty())
+                {
+                    if (include_empty)
+                        positions.push_back({row, 0});
+                    continue;
+                }
+                size_t column = 0;
+                while (column < line.size())
+                {
+                    int type = Assist::WordJudge(line[column], rule_type);
+                    if (type == 0)
+                    {
+                        column++;
+                        continue;
+                    }
+                    while (column < line.size() && Assist::WordJudge(line[column], rule_type) == type)
+                        column++;
+                    positions.push_back({row, column - 1});
+                }
+            }
+            return positions;
+        }
+
+        void IndentLine(Buffer &buffer, size_t row, bool is_indent)
+        {
+            const std::string &line = buffer.GetLineAt(row);
+            if (line.empty())
+                return;
+            size_t leading = 0;
+            while (leading < line.size() && (line[leading] == ' ' || line[leading] == '	'))
+                leading++;
+            size_t width = BufferColumnToRenderColumn(line, leading);
+            size_t new_width = is_indent ? width + 4 : (width > 4 ? width - 4 : 0);
+            buffer.EraseIndent(row, width);
+            if (new_width > 0)
+                buffer.InsertCharacters(row, 0, ' ', new_width);
+        }
+    } // namespace
+
     void Window::Resize(ScreenSize terminal_size)
     {
         // 底部留一行给命令或提示,其余作为正文区域;正文行数和列数都至少取1
@@ -66,14 +149,18 @@ namespace sjtu
 
     void Window::ApplyMotion(const Buffer &buffer, Motion motion)
     {
+        ApplyMotion(buffer, motion, 1);
+    }
+
+    bool Window::ApplyMotion(const Buffer &buffer, Motion motion, size_t count)
+    {
         // 1. 根据方向调用对应的移动函数,Basic中每次移动一步,在Advanced中你可以改变count/添加别的case
         // 2. 将行列限制在Normal模式的合法范围内(Buffer应始终至少有一行)
         // 3. 调整视口,让移动后的光标可见(EnsureCursorVisible)
-        size_t count = 1;
-        if (remaining_count_.has_value())
-        {
-            count = *remaining_count_;
-        }
+        if (count == 0)
+            count = 1;
+        if (MotionFailed(buffer, motion, count))
+            return false;
         switch (motion)
         {
         case Motion::Left:
@@ -93,15 +180,14 @@ namespace sjtu
             desired_column_=0;
             break;
         case Motion::Goto_Back:
+        {
             MoveRight(buffer, buffer.GetLineAt(cursor_.row_).size());
-            count -= 1;
-            while (count--)
-            {
-                MoveDown(buffer, 1);
-                MoveRight(buffer, buffer.GetLineAt(cursor_.row_).size());
-            }
-            desired_column_=(size_t)1<<28;
+            size_t steps = std::min(count - 1, buffer.GetLineCount() - 1 - cursor_.row_);
+            cursor_.row_ += steps;
+            MoveRight(buffer, buffer.GetLineAt(cursor_.row_).size());
+            desired_column_ = (size_t)1 << 28;
             break;
+        }
         case Motion::Go_Down_Line: // 这项我们要求只在光标在行末调用
             if (cursor_.row_ + 1 != buffer.GetLineCount())
             {
@@ -123,6 +209,18 @@ namespace sjtu
                 cursor_.column_++;
             }
             break;
+        case Motion::Goto_First_NonSpace:
+        {
+            const std::string &line = buffer.GetLineAt(cursor_.row_);
+            size_t column = 0;
+            while (column < line.size() && line[column] == ' ')
+                column++;
+            if (column == line.size() && !line.empty())
+                column = line.size() - 1;
+            cursor_.column_ = column;
+            desired_column_ = BufferColumnToRenderColumn(line, column);
+            break;
+        }
         case Motion::Left_allow_crossline:
             while (count--)
             {
@@ -135,7 +233,7 @@ namespace sjtu
                     }
                     else
                     {
-                        return;
+                        return true;
                     }
                 }
                 else
@@ -156,7 +254,7 @@ namespace sjtu
                     }
                     else
                     {
-                        return;
+                        return true;
                     }
                 }
                 else
@@ -168,90 +266,78 @@ namespace sjtu
         }
 
         EnsureCursorVisible(buffer);
+        return true;
     }
 
-    void Window::ApplyMoveword(const Buffer &buffer, Motion motion, bool rule_type) // 0word 1WORD
+    bool Window::MotionFailed(const Buffer &buffer, Motion motion, size_t count)
     {
-        size_t count{1};
-        std::string line;
-        if (remaining_count_.has_value())
+        if (count == 0)
+            count = 1;
+        if (motion == Motion::Goto_Back && count > 1 && cursor_.row_ + 1 >= buffer.GetLineCount())
         {
-            count = *remaining_count_;
-            remaining_count_ = std::nullopt;
+            desired_column_ = (size_t)1 << 28;
+            return true;
         }
-        size_t IsOneWord = 0, Meet_Boundary = false;
-        if (motion == Motion::Down)
-        {
-            ApplyMotion(buffer, Motion::Right_allow_crossline);
-        }
-        if (motion == Motion::Up)
-        {
-            ApplyMotion(buffer, Motion::Left_allow_crossline);
-        }
-        line = buffer.GetLineAt(cursor_.row_);
-        line += " ";
-        IsOneWord = Assist::WordJudge(line[cursor_.column_], rule_type);
-        while (count > 0 && !Meet_Boundary)
-        {
-            if (motion == Motion::Right || motion == Motion::Down)
-            {
-                cursor_.column_++;
-                if (cursor_.column_ == line.size())
-                {
-                    if (cursor_.row_ + 1 == buffer.GetLineCount())
-                    {
-                        Meet_Boundary = true;
-                        break;
-                    }
-                    cursor_.column_ = 0;
-                    cursor_.row_++;
-                    line = buffer.GetLineAt(cursor_.row_);
-                    line += " ";
-                }
-            }
-            else if (motion == Motion::Left || motion == Motion::Up)
-            {
-                if (cursor_.row_ == 0 && cursor_.column_ == 0)
-                {
-                    Meet_Boundary = true;
-                    break;
-                }
-                if (cursor_.column_ == 0)
-                {
-                    cursor_.row_--;
-                    line = buffer.GetLineAt(cursor_.row_);
-                    line += " ";
-                    cursor_.column_ = line.size();
-                }
-                cursor_.column_--;
-            }
-            if (Assist::WordJudge(line[cursor_.column_], rule_type) != IsOneWord && (((IsOneWord != 0) && (motion == Motion::Down || motion == Motion::Up)) || ((IsOneWord != 1) && !(motion == Motion::Down || motion == Motion::Up))))
-            {
-                count--;
-            }
-            else if (Assist::WordJudge(line[cursor_.column_], rule_type) == 2 || IsOneWord == 2)
-            {
-                count--;
-            }
-            IsOneWord = Assist::WordJudge(line[cursor_.column_], rule_type);
-        }
-        if (!Meet_Boundary && motion == Motion::Down)
-        {
-            ApplyMotion(buffer, Motion::Left_allow_crossline);
-        }
-        if (!Meet_Boundary && motion == Motion::Up)
-        {
-            SetCursor(buffer, cursor_, false);
-            ApplyMotion(buffer, Motion::Right_allow_crossline);
-        }
-        SetCursor(buffer, cursor_, false);
+        return false;
     }
 
-    void Window::ApplyJumpto(const Buffer &buffer, Motion motion, ActionType type) // 跳转至
+    void Window::ApplyMoveword(const Buffer &buffer, Motion motion, bool rule_type, size_t count) // 0word 1WORD
     {
-        size_t count{1};
-        if (remaining_count_.has_value())
-            count = *remaining_count_;
+        if (count == 0)
+            count = 1;
+        Position origin = cursor_;
+        Position target = origin;
+        if (motion == Motion::Right || motion == Motion::Down)
+        {
+            std::vector<Position> positions;
+            if (motion == Motion::Right)
+                positions = CollectWordStarts(buffer, rule_type);
+            else
+                positions = CollectWordEnds(buffer, rule_type, false);
+            auto it = std::upper_bound(positions.begin(), positions.end(), origin);
+            if (it == positions.end())
+            {
+                target = LastCharacter(buffer);
+            }
+            else
+            {
+                size_t remain = positions.end() - it;
+                if (count <= remain)
+                    target = *(it + (count - 1));
+                else
+                    target = LastCharacter(buffer);
+            }
+        }
+        else if (motion == Motion::Up || motion == Motion::Left)
+        {
+            std::vector<Position> positions;
+            if (motion == Motion::Up)
+                positions = CollectWordStarts(buffer, rule_type);
+            else
+                positions = CollectWordEnds(buffer, rule_type, true);
+            auto it = std::lower_bound(positions.begin(), positions.end(), origin);
+            if (it == positions.begin())
+            {
+                target = {0, 0};
+            }
+            else
+            {
+                --it;
+                size_t remain = it - positions.begin() + 1;
+                if (count <= remain)
+                    target = *(it - (count - 1));
+                else
+                    target = {0, 0};
+            }
+        }
+        SetCursor(buffer, target, false);
+        desired_column_ = BufferColumnToRenderColumn(buffer.GetLineAt(cursor_.row_), cursor_.column_);
+    }
+
+    void Window::ApplyJumpto(const Buffer &buffer, Motion motion, ActionType type, size_t count) // 跳转至
+    {
+        if (count == 0)
+            count = 1;
         switch (type)
         {
         case ActionType::Ordinary:
@@ -259,17 +345,13 @@ namespace sjtu
             switch (motion)
             {
             case Motion::Down:
-                if (count > 100 ||count<=0)
-                {
+                if (count == 0 || count > 100)
                     throw std::runtime_error("WRONG counts");
-                }
-                count = count * buffer.GetLineCount() / 100;
-                if (count == 0)
-                    count++;
+                count = (buffer.GetLineCount() / 100) * count + ((buffer.GetLineCount() % 100) * count + 99) / 100;
                 [[fallthrough]];
             case Motion::Goto_First_Noblank:
                 SetCursor(buffer, {count - 1, 0}, false);
-                ApplyMotion(buffer, Motion::Goto_First_Noblank);
+                ApplyMotion(buffer, Motion::Goto_First_Noblank, 1);
                 break;
             }
             break;
@@ -278,20 +360,15 @@ namespace sjtu
             {
             case Motion::Goto_First_Noblank:
                 SetCursor(buffer, {buffer.GetLineCount() - 1, 0}, false);
-                ApplyMotion(buffer, Motion::Goto_First_Noblank);
+                ApplyMotion(buffer, Motion::Goto_First_Noblank, 1);
                 break;
             }
             break;
         }
     }
 
-    void Window::ApplyShift(Buffer &buffer, Motion motion)
+    void Window::ApplyShift(Buffer &buffer, Motion motion, size_t count)
     {
-        size_t count{1};
-        if (remaining_count_.has_value())
-        {
-            count = *remaining_count_;
-        }
         while (cursor_.column_ < buffer.GetLineAt(cursor_.row_).size() && count > 0)
         {
             buffer.ReplaceCharacter(cursor_.row_, cursor_.column_, Assist::ShiftLetterCase(buffer.GetLineAt(cursor_.row_)[cursor_.column_]));
@@ -303,50 +380,43 @@ namespace sjtu
 
     void Window::ApplyReplace(Buffer &buffer, char c, Position start_pos, Position end_pos)
     {
-        remaining_count_=std::nullopt;//行动数置零s
         SetCursor(buffer,start_pos,true);
         size_t steps{0};//防止一些奇妙的死循环
         while(cursor_<end_pos&&steps<=Count_MAX)
         {
             if(cursor_.row_<buffer.GetLineCount()&&cursor_.column_<buffer.GetLineAt(cursor_.row_).size())
                 buffer.ReplaceCharacter(cursor_.row_,cursor_.column_,c);
-            ApplyMotion(buffer,Motion::Right_allow_crossline);
+            ApplyMotion(buffer,Motion::Right_allow_crossline, 1);
             steps++;
             if(cursor_.row_+1==buffer.GetLineCount()&&cursor_.column_==buffer.GetLineAt(cursor_.row_).size())//end_pos在界外
                 break;
         }
     }
 
-    void Window::DeleteCharacters(Buffer &buffer, Motion motion)
+    void Window::DeleteCharacters(Buffer &buffer, Motion motion, size_t count)
     {
-        size_t count{1};
         Position previous_cursor_{cursor_};
-        if (remaining_count_.has_value())
-            count = *remaining_count_;
         switch (motion)
         {
         case Motion::Left:
-            ApplyMotion(buffer, motion);
+            ApplyMotion(buffer, motion, count);
             buffer.EraseCharacters(cursor_.row_, cursor_.column_, previous_cursor_.column_);
             break;
         case Motion::Right:
-            ApplyMotion(buffer, motion);
+            ApplyMotion(buffer, motion, count);
             buffer.EraseCharacters(cursor_.row_, previous_cursor_.column_, cursor_.column_);
             SetCursor(buffer, previous_cursor_, false);
             break;
         case Motion::Left_allow_crossline:
-            ApplyMotion(buffer, motion);
+            ApplyMotion(buffer, motion, count);
             buffer.EraseCharacters(cursor_.row_, cursor_.column_, previous_cursor_.row_, previous_cursor_.column_);
             break;
         }
     }
 
 
-    void Window::ApplyDelete(Buffer &buffer, Motion motion, std::optional<ActionType> type)
+    void Window::ApplyDelete(Buffer &buffer, Motion motion, std::optional<ActionType> type, size_t count)
     {
-        size_t count{1};
-        if (remaining_count_.has_value())
-            count = *remaining_count_;
         if (!type.has_value())
             return;
 
@@ -357,7 +427,7 @@ namespace sjtu
             switch (motion)
             {
             case Motion::Go_Delete: // dd
-                ApplyMotion(buffer, Motion::Goto_Front);
+                ApplyMotion(buffer, Motion::Goto_Front, 1);
                 buffer.EraseLines(cursor_.row_, cursor_.row_ + count);
                 break;
             case Motion::Goto_Back: // D
@@ -370,14 +440,14 @@ namespace sjtu
             case Motion::Left:
             case Motion::Right:
             case Motion::Left_allow_crossline:
-                DeleteCharacters(buffer, motion);
+                DeleteCharacters(buffer, motion, count);
                 break;
             case Motion::Up:
-                ApplyMotion(buffer, Motion::Goto_Front);
+                ApplyMotion(buffer, Motion::Goto_Front, 1);
                 buffer.EraseLines(cursor_.row_ - count, cursor_.row_ + 1);
                 break;
             case Motion::Down:
-                ApplyMotion(buffer, Motion::Goto_Front);
+                ApplyMotion(buffer, Motion::Goto_Front, 1);
                 buffer.EraseLines(cursor_.row_, cursor_.row_ + count + 1);
                 break;
             }
@@ -390,24 +460,24 @@ namespace sjtu
             switch (motion)
             {
             case Motion::Left:
-                ApplyMoveword(buffer, motion, *type == ActionType::WORD);
+                ApplyMoveword(buffer, motion, *type == ActionType::WORD, count);
                 buffer.EraseCharacters(cursor_.row_, cursor_.column_, previous_cursor_.row_, previous_cursor_.column_);
                 cursor_.column_++;
                 SetCursor(buffer, cursor_, false);
                 break;
             case Motion::Right:
-                ApplyMoveword(buffer, motion, *type == ActionType::WORD);
+                ApplyMoveword(buffer, motion, *type == ActionType::WORD, count);
                 buffer.EraseCharacters(previous_cursor_.row_, previous_cursor_.column_, cursor_.row_, cursor_.column_);
                 SetCursor(buffer, previous_cursor_, false);
                 break;
             case Motion::Up:
-                ApplyMoveword(buffer, motion, *type == ActionType::WORD);
+                ApplyMoveword(buffer, motion, *type == ActionType::WORD, count);
                 buffer.EraseCharacters(cursor_.row_, cursor_.column_ + 1, previous_cursor_.row_, previous_cursor_.column_);
                 cursor_.column_++;
                 SetCursor(buffer, cursor_, false);
                 break;
             case Motion::Down:
-                ApplyMoveword(buffer, motion, *type == ActionType::WORD);
+                ApplyMoveword(buffer, motion, *type == ActionType::WORD, count);
                 buffer.EraseCharacters(previous_cursor_.row_, previous_cursor_.column_, cursor_.row_, cursor_.column_ + 1);
                 SetCursor(buffer, previous_cursor_, false);
                 break;
@@ -418,7 +488,7 @@ namespace sjtu
         case ActionType::Max: // Delete Max行为未定义，所以直接归结到JumpMAX里，节省分类成本
         {
             Position previous_cursor_{cursor_};
-            ApplyJumpto(buffer, motion, *type);
+            ApplyJumpto(buffer, motion, *type, count);
             if (cursor_.row_ >= previous_cursor_.row_)
             {
                 buffer.EraseLines(previous_cursor_.row_, cursor_.row_ + 1);
@@ -436,7 +506,7 @@ namespace sjtu
             switch (motion)
             {
             case Motion::Right:
-                DeleteCharacters(buffer, motion);
+                DeleteCharacters(buffer, motion, count);
                 break;
             }
             break;
@@ -461,183 +531,109 @@ namespace sjtu
         }
     }
 
-    void Window::ApplyIndent(Buffer &buffer, Motion motion, std::optional<ActionType> type, bool Is_Indent) // 处理缩进> <
+    void Window::ApplyIndentRange(Buffer &buffer, size_t first_row, size_t last_row, bool Is_Indent)
     {
-        size_t count{1};
-        if (remaining_count_.has_value())
-            count = *remaining_count_;
+        if (first_row > last_row)
+            std::swap(first_row, last_row);
+        if (first_row >= buffer.GetLineCount())
+            return;
+        if (last_row >= buffer.GetLineCount())
+            last_row = buffer.GetLineCount() - 1;
+        for (size_t row = first_row; row <= last_row; row++)
+            IndentLine(buffer, row, Is_Indent);
+        const std::string &line = buffer.GetLineAt(first_row);
+        size_t column = 0;
+        if (!line.empty())
+        {
+            while (column < line.size() && line[column] == ' ')
+                column++;
+            if (column == line.size())
+                column = line.size() - 1;
+        }
+        SetCursor(buffer, {first_row, column}, false);
+        desired_column_ = BufferColumnToRenderColumn(line, column);
+    }
+
+    void Window::ApplyIndent(Buffer &buffer, Motion motion, std::optional<ActionType> type, bool Is_Indent, size_t count) // 处理缩进> <
+    {
         if (!type.has_value())
             return;
+        if (count == 0)
+            count = 1;
+        Position origin = cursor_;
+        Position target = origin;
+        bool linewise = false;
+        bool inclusive = false;
 
-        switch (*type)
+        if (*type == ActionType::Ordinary)
         {
-        case ActionType::Ordinary:
-        {
-            Position previous_cursor_{cursor_};
-            switch (motion)
+            if (motion == Motion::Go_Indent)
             {
-            case Motion::Goto_Back:
-            case Motion::Goto_Front:
-            case Motion::Left:
-            case Motion::Right:
-                if (Is_Indent)
-                {
-                    buffer.InsertCharacters(cursor_.row_, 0, '\t', 2);
-                    MoveRight(buffer, 2);
-                }
-                else
-                {
-                    buffer.EraseIndent(cursor_.row_, 8);
-                    MoveLeft(buffer, 2);
-                }
-                break;
-            case Motion::Left_allow_crossline:
-            case Motion::Up:
-                ApplyMotion(buffer, motion);
-                desired_column_ = 0; // 处理一下期望列
-                if (Is_Indent)
-                {
-                    for (size_t row = cursor_.row_; row <= previous_cursor_.row_; row++)
-                    {
-                        buffer.InsertCharacters(row, 0, '\t', 2);
-                    }
-                    MoveRight(buffer, 2);
-                }
-                else
-                {
-                    for (size_t row = cursor_.row_; row <= previous_cursor_.row_; row++)
-                    {
-                        buffer.EraseIndent(row, 8);
-                    }
-                    MoveLeft(buffer, 2);
-                }
-                break;
-            case Motion::Down:
-                ApplyMotion(buffer, motion);
-                desired_column_ = 0; // 处理一下期望列
-                if (Is_Indent)
-                {
-                    for (size_t row = previous_cursor_.row_; row <= cursor_.row_; row++)
-                    {
-                        buffer.InsertCharacters(row, 0, '\t', 2);
-                    }
-                    MoveRight(buffer, 2);
-                }
-                else
-                {
-                    for (size_t row = previous_cursor_.row_; row <= cursor_.row_; row++)
-                    {
-                        buffer.EraseIndent(row, 8);
-                    }
-                    MoveLeft(buffer, 2);
-                }
-                break;
-            case Motion::Go_Indent:
-                if (Is_Indent)
-                {
-                    buffer.InsertCharacters(cursor_.row_, 0, '\t', 2 * count);
-                    MoveRight(buffer, 2 * count);
-                }
-                else
-                {
-                    buffer.EraseIndent(cursor_.row_, 8 * count);
-                    MoveLeft(buffer, 2 * count);
-                }
-            }
-            break;
-        }
-        case ActionType::word:
-        case ActionType::WORD:
-        {
-            Position previous_cursor_{cursor_};
-            switch (motion)
-            {
-            case Motion::Left:
-            case Motion::Up:
-                ApplyMoveword(buffer, motion, *type == ActionType::WORD);
-                if (Is_Indent)
-                {
-                    for (size_t row = cursor_.row_; row <= previous_cursor_.row_; row++)
-                        buffer.InsertCharacters(row, 0, '\t', 2);
-                    MoveRight(buffer, 2);
-                }
-                else
-                {
-                    for (size_t row = cursor_.row_; row <= previous_cursor_.row_; row++)
-                        buffer.EraseIndent(row, 8);
-                    MoveLeft(buffer, 2);
-                }
-                break;
-            case Motion::Right:
-            case Motion::Down:
-                ApplyMoveword(buffer, motion, *type == ActionType::WORD);
-                if (Is_Indent)
-                {
-                    for (size_t row = previous_cursor_.row_; row <= cursor_.row_; row++)
-                        buffer.InsertCharacters(row, 0, '\t', 2);
-                    MoveRight(buffer, 2);
-                }
-                else
-                {
-                    for (size_t row = previous_cursor_.row_; row <= cursor_.row_; row++)
-                        buffer.EraseIndent(row, 8);
-                    MoveRight(buffer, 2);
-                }
-                break;
-            }
-            break;
-        }
-        case ActionType::To:
-        case ActionType::Max:
-        {
-            Position previous_cursor_{cursor_};
-            ApplyJumpto(buffer, motion, *type);
-            if (Is_Indent)
-            {
-                for (size_t row = std::min(previous_cursor_.row_, cursor_.row_); row <= std::max(previous_cursor_.row_, cursor_.row_); row++)
-                    buffer.InsertCharacters(row, 0, '\t', 2);
-                MoveRight(buffer, 2);
-            }
-            else
-            {
-                for (size_t row = std::min(previous_cursor_.row_, cursor_.row_); row <= std::max(previous_cursor_.row_, cursor_.row_); row++)
-                    buffer.EraseIndent(row, 8);
-                MoveLeft(buffer, 2);
-            }
-            break;
-        }
-        case ActionType::Match:
-        {
-            Position previous_cursor_{cursor_};
-            Position match_pos = Parenthesis_Matching(buffer);
-            if (match_pos.row_ >= buffer.GetLineCount())
-            {
-                throw std::runtime_error("Error:Patterns not found");
+                size_t last_row = std::min(origin.row_ + count - 1, buffer.GetLineCount() - 1);
+                ApplyIndentRange(buffer, origin.row_, last_row, Is_Indent);
                 return;
             }
-            cursor_ = match_pos;
-            if (Is_Indent)
-            {
-                for (size_t row = std::min(previous_cursor_.row_, cursor_.row_); row <= std::max(previous_cursor_.row_, cursor_.row_); row++)
-                    buffer.InsertCharacters(row, 0, '\t', 2);
-                MoveRight(buffer, 2);
-            }
-            else
-            {
-                for (size_t row = std::min(previous_cursor_.row_, cursor_.row_); row <= std::max(previous_cursor_.row_, cursor_.row_); row++)
-                    buffer.EraseIndent(row, 8);
-                MoveLeft(buffer, 2);
-            }
-            break;
+            if (motion == Motion::Down && origin.row_ + 1 >= buffer.GetLineCount())
+                return;
+            if (motion == Motion::Up && origin.row_ == 0)
+                return;
+            Window temporary = *this;
+            temporary.SetCursor(buffer, origin, false);
+            if (!temporary.ApplyMotion(buffer, motion, count))
+                return;
+            target = temporary.GetCursor();
+            if (motion == Motion::Up || motion == Motion::Down)
+                linewise = true;
+            else if (motion == Motion::Goto_Back)
+                inclusive = true;
         }
+        else if (*type == ActionType::word || *type == ActionType::WORD)
+        {
+            Window temporary = *this;
+            temporary.SetCursor(buffer, origin, false);
+            temporary.ApplyMoveword(buffer, motion, *type == ActionType::WORD, count);
+            target = temporary.GetCursor();
+            if (motion == Motion::Down || motion == Motion::Left)
+                inclusive = true;
         }
+        else if (*type == ActionType::To || *type == ActionType::Max)
+        {
+            Window temporary = *this;
+            temporary.SetCursor(buffer, origin, false);
+            temporary.ApplyJumpto(buffer, motion, *type, count);
+            target = temporary.GetCursor();
+            linewise = true;
+        }
+        else if (*type == ActionType::Match)
+        {
+            target = Parenthesis_Matching(buffer);
+            if (target.row_ >= buffer.GetLineCount())
+                return;
+            inclusive = true;
+        }
+        else
+            return;
+
+        Position start = origin;
+        Position end = target;
+        if (end < start)
+            std::swap(start, end);
+        if (!linewise && !inclusive && start == end)
+            return;
+        size_t first_row = start.row_;
+        size_t last_row = end.row_;
+        if (!linewise && !inclusive && end.row_ > start.row_ && end.column_ == 0)
+            last_row = end.row_ - 1;
+        if (first_row > last_row)
+            return;
+        last_row = std::min(last_row, buffer.GetLineCount() - 1);
+        ApplyIndentRange(buffer, first_row, last_row, Is_Indent);
     }
 
     Position Window::Parenthesis_Matching(const Buffer &buffer) const // 从光标所在处开始进行括号匹配,返回匹配的位置，不支持换行匹配,若没有匹配位置，返回最大行,0.
     {
         Window temporary_window;
         temporary_window.SetCursor(buffer, cursor_, true);
-        temporary_window.RenewCount(std::nullopt);
         std::string_view line = buffer.GetLineAt(cursor_.row_);
         size_t index = cursor_.column_;
         Motion motion;
@@ -659,7 +655,7 @@ namespace sjtu
         temporary_window.SetCursor(buffer, {cursor_.row_, index}, false);
         while (matching_sum != 0) // 开始匹配
         {
-            temporary_window.ApplyMotion(buffer, motion);
+            temporary_window.ApplyMotion(buffer, motion, 1);
             line = buffer.GetLineAt(temporary_window.GetCursor().row_);
             if (temporary_window.cursor_.column_ < line.size() && matching_type == std::abs(Assist::Braces(line[temporary_window.GetCursor().column_])))
             {
@@ -681,7 +677,6 @@ namespace sjtu
     {
         Window temporary_window;
         temporary_window.SetCursor(buffer, cursor_, true);
-        temporary_window.RenewCount(std::nullopt);
         std::string_view line;
         if (motion == Motion::Left_allow_crossline)
         {
@@ -716,12 +711,9 @@ namespace sjtu
         return {buffer.GetLineCount(), 0};
     }
 
-    void Window::ApplySearch(Buffer &buffer, Motion motion, std::string search_string)
+    void Window::ApplySearch(Buffer &buffer, Motion motion, std::string search_string, size_t count)
     {
-        size_t count{1};
         bool has_find = false;
-        if (remaining_count_.has_value())
-            count = *remaining_count_;
         while (count--)
         {
             Position find_pos = String_searching(buffer, motion, search_string);
@@ -759,13 +751,8 @@ namespace sjtu
         }
     }
 
-    void Window::AdjustViewport(const Buffer &buffer, Motion motion, ActionType type)
+    void Window::AdjustViewport(const Buffer &buffer, Motion motion, ActionType type, size_t count)
     {
-        size_t count{1};
-        if (remaining_count_.has_value())
-        {
-            count = *remaining_count_;
-        }
         switch (type)
         {
         case ActionType::Ordinary:
@@ -877,11 +864,6 @@ namespace sjtu
             }
             break;
         }
-    }
-
-    void Window::RenewCount(std::optional<size_t> expected_count)
-    {
-        remaining_count_ = expected_count;
     }
 
     void Window::Renew_Lastparser(char lastparser)

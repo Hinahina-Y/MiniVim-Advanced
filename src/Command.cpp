@@ -2,555 +2,465 @@
 
 namespace sjtu
 {
-
-    EditorAction NormalModeParser::Feed(KeyEvent key)
+    namespace
     {
-        // 根据传入的key生成Action,在Basic部分中你应该直接调用GenerateMotion
-        if (key.code_ == KeyCode::Escape)
+        bool IsDigit(KeyEvent key)
         {
-            return {};
+            return key.code_ == KeyCode::Character && key.value_ >= '0' && key.value_ <= '9';
         }
-        EditorAction editoraction{};
-        std::optional<size_t> count{};
-        if (key.value_ >= '0' && key.value_ <= '9') // 先判断是不是数字
+
+        bool CharacterMotion(char value, Motion &motion, ActionType &type)
         {
-            count.emplace(key.value_ - '0');
-            editoraction.count_ = count;
-        }
-        if (key.code_ == KeyCode::Character)
-        {
-            auto value = key.value_;
+            type = ActionType::Ordinary;
             switch (value)
             {
             case 'h':
-                return GenerateMotion(Motion::Left);
-            case 'l':
-                return GenerateMotion(Motion::Right);
-            case 'k':
-                return GenerateMotion(Motion::Up);
+                motion = Motion::Left;
+                return true;
             case 'j':
-                return GenerateMotion(Motion::Down);
-            case 'i':
-                return {ActionKind::InsertBefore, Motion::Left, std::nullopt, std::nullopt, Mode::Insert};
-            case 'I':
-                return {ActionKind::InsertBefore, Motion::Goto_First_Noblank, std::nullopt, std::nullopt, Mode::Insert};
-            case 'a':
-                return {ActionKind::InsertAfter, Motion::Right, std::nullopt, std::nullopt, Mode::Insert};
-            case 'A':
-                return {ActionKind::InsertAfter, Motion::Goto_Back, std::nullopt, std::nullopt, Mode::Insert};
-            case 'o':
-                return {ActionKind::InsertAfter, Motion::Down, std::nullopt, std::nullopt, Mode::Insert};
-            case 'O':
-                return {ActionKind::InsertBefore, Motion::Up, std::nullopt, std::nullopt, Mode::Insert};
-            case ':':
-                return GenerateCommand(ActionKind::EnterCommandLine);
+                motion = Motion::Down;
+                return true;
+            case 'k':
+                motion = Motion::Up;
+                return true;
+            case 'l':
+                motion = Motion::Right;
+                return true;
             case '0':
-                editoraction = GenerateMotion(Motion::Goto_Front);
-                editoraction.count_ = count;
-                return editoraction;
+                motion = Motion::Goto_Front;
+                return true;
             case '$':
-                return GenerateMotion(Motion::Goto_Back);
+                motion = Motion::Goto_Back;
+                return true;
             case '^':
-                return GenerateMotion(Motion::Goto_First_Noblank);
-            case 'u':
-                return {ActionKind::Undo, std::nullopt, std::nullopt, ActionType::Ordinary};
-            case 'r' & 0x1FU: // ctrl+r
-                return {ActionKind::Redo, std::nullopt, std::nullopt, ActionType::Ordinary};
-            case 'U':
-                return {ActionKind::Undo, std::nullopt, std::nullopt, ActionType::Line};
-            case 'r':
-                return GenerateCommand(ActionKind::Replace);
-            case 'x':
-                return {ActionKind::Delete, Motion::Right, std::nullopt, ActionType::Ordinary};
-            case 'X':
-                return {ActionKind::Delete, Motion::Left, std::nullopt, ActionType::Ordinary};
-            case 'g':
-                return {ActionKind::Jump_To, std::nullopt, std::nullopt, std::nullopt};
-            case 'G':
-                return {ActionKind::Jump_To, Motion::Goto_First_Noblank, std::nullopt, ActionType::Max};
-            case 'J':
-                return {ActionKind::MergeLine, std::nullopt, std::nullopt, std::nullopt};
-            case 'b':
-                return {ActionKind::Move, Motion::Up, std::nullopt, ActionType::word};
-            case 'e':
-                return {ActionKind::Move, Motion::Down, std::nullopt, ActionType::word};
+                motion = Motion::Goto_First_NonSpace;
+                return true;
             case 'w':
-                return {ActionKind::Move, Motion::Right, std::nullopt, ActionType::word};
-            case 'B':
-                return {ActionKind::Move, Motion::Up, std::nullopt, ActionType::WORD};
-            case 'E':
-                return {ActionKind::Move, Motion::Down, std::nullopt, ActionType::WORD};
+                motion = Motion::Right;
+                type = ActionType::word;
+                return true;
+            case 'e':
+                motion = Motion::Down;
+                type = ActionType::word;
+                return true;
+            case 'b':
+                motion = Motion::Up;
+                type = ActionType::word;
+                return true;
             case 'W':
-                return {ActionKind::Move, Motion::Right, std::nullopt, ActionType::WORD};
-            case '%':
-                return {ActionKind::Move, std::nullopt, std::nullopt, ActionType::Match};
-            case 'd':
-                return {ActionKind::Delete, std::nullopt, std::nullopt, std::nullopt};
+                motion = Motion::Right;
+                type = ActionType::WORD;
+                return true;
+            case 'E':
+                motion = Motion::Down;
+                type = ActionType::WORD;
+                return true;
+            case 'B':
+                motion = Motion::Up;
+                type = ActionType::WORD;
+                return true;
+            default:
+                return false;
+            }
+        }
+
+        bool KeyMotion(KeyEvent key, Motion &motion, ActionType &type)
+        {
+            if (key.code_ == KeyCode::Character)
+                return CharacterMotion(key.value_, motion, type);
+            type = ActionType::Ordinary;
+            switch (key.code_)
+            {
+            case KeyCode::ArrowLeft:
+                motion = Motion::Left;
+                return true;
+            case KeyCode::ArrowRight:
+                motion = Motion::Right;
+                return true;
+            case KeyCode::ArrowUp:
+                motion = Motion::Up;
+                return true;
+            case KeyCode::ArrowDown:
+                motion = Motion::Down;
+                return true;
+            case KeyCode::Backspace:
+                motion = Motion::Left_allow_crossline;
+                return true;
+            default:
+                return false;
+            }
+        }
+    } // namespace
+
+    EditorAction NormalModeParser::Feed(KeyEvent key)
+    {
+        if (key.code_ == KeyCode::Escape)
+        {
+            Reset();
+            return {};
+        }
+        if (pending_prefix_ == PendingPrefix::Register)
+        {
+            if (key.code_ != KeyCode::Character)
+            {
+                Reset();
+                return {};
+            }
+            register_name_ = key.value_;
+            pending_prefix_ = PendingPrefix::None;
+            return {};
+        }
+        if (pending_prefix_ == PendingPrefix::G)
+            return FeedG(key);
+        if (pending_prefix_ == PendingPrefix::Z)
+            return FeedZ(key);
+        if (IsDigit(key))
+        {
+            CountSlot &slot = operator_.has_value() ? operator_count_ : prefix_count_;
+            if (slot.PushDigit(static_cast<size_t>(key.value_ - '0')))
+                return {};
+        }
+        if (operator_.has_value())
+            return FeedOperator(key);
+        return FeedCommand(key);
+    }
+
+    EditorAction NormalModeParser::FeedCommand(KeyEvent key)
+    {
+        if (key.code_ == KeyCode::Character)
+        {
+            char value = key.value_;
+            if (value == 'd' || value == 'c' || value == 'y' || value == '>' || value == '<')
+            {
+                if (InVisual())
+                {
+                    switch (value)
+                    {
+                    case 'd':
+                        return Finish({ActionKind::Delete, std::nullopt, std::nullopt, std::nullopt, Mode::Normal}, PrefixCount());
+                    case 'c':
+                        return Finish({ActionKind::Delete, std::nullopt, std::nullopt, std::nullopt, Mode::Insert}, PrefixCount());
+                    case 'y':
+                        return Finish({ActionKind::Copy, std::nullopt, std::nullopt, std::nullopt, Mode::Normal}, PrefixCount());
+                    case '>':
+                        return Finish({ActionKind::Indent, std::nullopt, std::nullopt, std::nullopt, Mode::Normal}, PrefixCount());
+                    case '<':
+                        return Finish({ActionKind::Unindent, std::nullopt, std::nullopt, std::nullopt, Mode::Normal}, PrefixCount());
+                    }
+                }
+                operator_ = value;
+                operator_count_.Clear();
+                return {};
+            }
+            if (value == 'g')
+            {
+                pending_prefix_ = PendingPrefix::G;
+                return {};
+            }
+            if (value == 'z')
+            {
+                pending_prefix_ = PendingPrefix::Z;
+                return {};
+            }
+            if (value == '"')
+            {
+                pending_prefix_ = PendingPrefix::Register;
+                return {};
+            }
+            if (value == 'G')
+            {
+                if (prefix_count_.has_)
+                    return Finish({ActionKind::Jump_To, Motion::Goto_First_Noblank, std::nullopt, ActionType::To}, PrefixCount());
+                return Finish({ActionKind::Jump_To, Motion::Goto_First_Noblank, std::nullopt, ActionType::Max}, std::nullopt);
+            }
+            if (value == '%')
+            {
+                if (prefix_count_.has_)
+                    return Finish({ActionKind::Jump_To, Motion::Down, std::nullopt, ActionType::To}, PrefixCount());
+                return Finish({ActionKind::Move, Motion::Down, std::nullopt, ActionType::Match}, std::nullopt);
+            }
+            if (value == 'v' || value == 'V')
+            {
+                Mode target = value == 'v' ? Mode::Visual : Mode::Visual_Line;
+                if (mode_ == Mode::Visual)
+                    target = value == 'v' ? Mode::Normal : Mode::Visual_Line;
+                else if (mode_ == Mode::Visual_Line)
+                    target = value == 'v' ? Mode::Visual : Mode::Normal;
+                return Finish({ActionKind::ShiftMode, std::nullopt, std::nullopt, std::nullopt, target}, PrefixCount());
+            }
+
+            Motion motion;
+            ActionType type;
+            if (CharacterMotion(value, motion, type))
+                return Finish({ActionKind::Move, motion, std::nullopt, type}, PrefixCount());
+
+            switch (value)
+            {
+            case 'i':
+                return Finish({ActionKind::InsertBefore, Motion::Left, std::nullopt, std::nullopt, Mode::Insert}, PrefixCount());
+            case 'I':
+                return Finish({ActionKind::InsertBefore, Motion::Goto_First_Noblank, std::nullopt, std::nullopt, Mode::Insert}, PrefixCount());
+            case 'a':
+                return Finish({ActionKind::InsertAfter, Motion::Right, std::nullopt, std::nullopt, Mode::Insert}, PrefixCount());
+            case 'A':
+                return Finish({ActionKind::InsertAfter, Motion::Goto_Back, std::nullopt, std::nullopt, Mode::Insert}, PrefixCount());
+            case 'o':
+                return Finish({ActionKind::InsertAfter, Motion::Down, std::nullopt, std::nullopt, Mode::Insert}, PrefixCount());
+            case 'O':
+                return Finish({ActionKind::InsertBefore, Motion::Up, std::nullopt, std::nullopt, Mode::Insert}, PrefixCount());
+            case ':':
+                return Finish({ActionKind::EnterCommandLine, std::nullopt, std::nullopt, std::nullopt}, PrefixCount());
+            case 'u':
+                return Finish({ActionKind::Undo, std::nullopt, std::nullopt, ActionType::Ordinary}, PrefixCount());
+            case 'r' & 0x1FU:
+                return Finish({ActionKind::Redo, std::nullopt, std::nullopt, ActionType::Ordinary}, PrefixCount());
+            case 'U':
+                return Finish({ActionKind::Undo, std::nullopt, std::nullopt, ActionType::Line}, PrefixCount());
+            case 'r':
+                return Finish({ActionKind::Replace, std::nullopt, std::nullopt, std::nullopt}, PrefixCount());
+            case 'x':
+                return Finish({ActionKind::Delete, Motion::Right, std::nullopt, ActionType::Ordinary}, PrefixCount());
+            case 'X':
+                return Finish({ActionKind::Delete, Motion::Left, std::nullopt, ActionType::Ordinary}, PrefixCount());
             case 'D':
-                return {ActionKind::Delete, Motion::Goto_Back, std::nullopt, ActionType::Ordinary};
-            case 'c':
-                return {ActionKind::Delete, std::nullopt, std::nullopt, std::nullopt, Mode::Insert};
+                return Finish({ActionKind::Delete, Motion::Goto_Back, std::nullopt, ActionType::Ordinary}, PrefixCount());
             case 'C':
-                return {ActionKind::Delete, Motion::Goto_Back, std::nullopt, ActionType::Ordinary, Mode::Insert};
-            case '>':
-                return {ActionKind::Indent, std::nullopt, std::nullopt, std::nullopt};
-            case '<':
-                return {ActionKind::Unindent, std::nullopt, std::nullopt, std::nullopt};
+                return Finish({ActionKind::Delete, Motion::Goto_Back, std::nullopt, ActionType::Ordinary, Mode::Insert}, PrefixCount());
+            case 'J':
+                return Finish({ActionKind::MergeLine, std::nullopt, std::nullopt, std::nullopt}, PrefixCount());
             case 'm':
-                return {ActionKind::Mark, std::nullopt, std::nullopt, std::nullopt};
+                return Finish({ActionKind::Mark, std::nullopt, std::nullopt, std::nullopt}, PrefixCount());
             case '`':
-                return {ActionKind::Mark, std::nullopt, std::nullopt, ActionType::To};
+                return Finish({ActionKind::Mark, std::nullopt, std::nullopt, ActionType::To}, PrefixCount());
             case '~':
-                return {ActionKind::Shift, Motion::Right, std::nullopt, ActionType::Ordinary};
-            case 'y':
-                return {ActionKind::Copy, std::nullopt, std::nullopt, std::nullopt};
+                return Finish({ActionKind::Shift, Motion::Right, std::nullopt, ActionType::Ordinary}, PrefixCount());
             case 'Y':
-                return {ActionKind::Copy, Motion::Go_Copy, std::nullopt, ActionType::Ordinary};
+                return Finish({ActionKind::Copy, Motion::Go_Copy, std::nullopt, ActionType::Ordinary}, PrefixCount());
             case 'p':
-                return {ActionKind::Paste, Motion::Right, std::nullopt, ActionType::Ordinary};
+                return Finish({ActionKind::Paste, Motion::Right, std::nullopt, ActionType::Ordinary}, PrefixCount());
             case 'P':
-                return {ActionKind::Paste, Motion::Left, std::nullopt, ActionType::Ordinary};
+                return Finish({ActionKind::Paste, Motion::Left, std::nullopt, ActionType::Ordinary}, PrefixCount());
             case 'q':
-                return {ActionKind::Recording, std::nullopt, std::nullopt, std::nullopt};
+                return Finish({ActionKind::Recording, std::nullopt, std::nullopt, std::nullopt}, PrefixCount());
             case '@':
-                return {ActionKind::Play, std::nullopt, std::nullopt, std::nullopt};
+                return Finish({ActionKind::Play, std::nullopt, std::nullopt, std::nullopt}, PrefixCount());
             case 'Q':
-                return {ActionKind::Play, std::nullopt, std::nullopt, std::nullopt, Mode::Normal, '@'};
+                return Finish({ActionKind::Play, std::nullopt, std::nullopt, std::nullopt, Mode::Normal, '@'}, PrefixCount());
             case '/':
-                return {ActionKind::Search, Motion::Right_allow_crossline, std::nullopt, ActionType::Ordinary, Mode::CommandLine};
+                return Finish({ActionKind::Search, Motion::Right_allow_crossline, std::nullopt, ActionType::Ordinary, Mode::CommandLine}, PrefixCount());
             case '?':
-                return {ActionKind::Search, Motion::Left_allow_crossline, std::nullopt, ActionType::Ordinary, Mode::CommandLine};
+                return Finish({ActionKind::Search, Motion::Left_allow_crossline, std::nullopt, ActionType::Ordinary, Mode::CommandLine}, PrefixCount());
             case 'n':
-                return {ActionKind::Search, Motion::Up, std::nullopt, ActionType::Ordinary};
+                return Finish({ActionKind::Search, Motion::Up, std::nullopt, ActionType::Ordinary}, PrefixCount());
             case 'N':
-                return {ActionKind::Search, Motion::Down, std::nullopt, ActionType::Ordinary};
+                return Finish({ActionKind::Search, Motion::Down, std::nullopt, ActionType::Ordinary}, PrefixCount());
             case 'E' & 0x1FU:
-                return {ActionKind::Adjust, Motion::Down, std::nullopt, ActionType::Ordinary};
+                return Finish({ActionKind::Adjust, Motion::Down, std::nullopt, ActionType::Ordinary}, PrefixCount());
             case 'Y' & 0x1FU:
-                return {ActionKind::Adjust, Motion::Down, std::nullopt, ActionType::Ordinary};
+                return Finish({ActionKind::Adjust, Motion::Down, std::nullopt, ActionType::Ordinary}, PrefixCount());
             case 'D' & 0x1FU:
-                return {ActionKind::Adjust, Motion::Go_Down_Line, std::nullopt, ActionType::Half};
+                return Finish({ActionKind::Adjust, Motion::Go_Down_Line, std::nullopt, ActionType::Half}, PrefixCount());
             case 'U' & 0x1FU:
-                return {ActionKind::Adjust, Motion::Go_Up_Line, std::nullopt, ActionType::Half};
+                return Finish({ActionKind::Adjust, Motion::Go_Up_Line, std::nullopt, ActionType::Half}, PrefixCount());
             case 'F' & 0x1FU:
-                return {ActionKind::Adjust, Motion::Go_Down_Line, std::nullopt, ActionType::Ordinary};
+                return Finish({ActionKind::Adjust, Motion::Go_Down_Line, std::nullopt, ActionType::Ordinary}, PrefixCount());
             case 'B' & 0x1FU:
-                return {ActionKind::Adjust, Motion::Go_Up_Line, std::nullopt, ActionType::Ordinary};
-            case 'z':
-                return {ActionKind::Adjust, std::nullopt, std::nullopt, std::nullopt};
-            case 't': // 纯纯我们自己添加的，为了zt
-                return {ActionKind::None, std::nullopt, std::nullopt, ActionType::Max};
-            case '"':
-                return {ActionKind::Waiting_Argument, std::nullopt, std::nullopt, std::nullopt, Mode::Normal, '"'};
-            case 'v':
-                return {ActionKind::ShiftMode, std::nullopt, std::nullopt, std::nullopt, Mode::Visual};
-            case 'V':
-                return {ActionKind::ShiftMode, std::nullopt, std::nullopt, std::nullopt, Mode::Visual_Line};
+                return Finish({ActionKind::Adjust, Motion::Go_Up_Line, std::nullopt, ActionType::Ordinary}, PrefixCount());
             default:
                 break;
             }
-            return editoraction;
         }
+        if (key.code_ == KeyCode::Delete)
+            return Finish({ActionKind::Delete, Motion::Right, std::nullopt, ActionType::Delete}, PrefixCount());
+        Motion motion;
+        ActionType type;
+        if (KeyMotion(key, motion, type))
+            return Finish({ActionKind::Move, motion, std::nullopt, type}, PrefixCount());
+        Reset();
+        return {};
+    }
 
-        switch (key.code_)
+    EditorAction NormalModeParser::FeedOperator(KeyEvent key)
+    {
+        if (key.code_ == KeyCode::Character)
         {
-        case KeyCode::ArrowLeft:
-            return GenerateMotion(Motion::Left);
-        case KeyCode::ArrowRight:
-            return GenerateMotion(Motion::Right);
-        case KeyCode::ArrowUp:
-            return GenerateMotion(Motion::Up);
-        case KeyCode::ArrowDown:
-            return GenerateMotion(Motion::Down);
-        case KeyCode::Backspace:
-            return GenerateMotion(Motion::Left_allow_crossline);
-        case KeyCode::Delete:
-            return {ActionKind::Delete, Motion::Right, std::nullopt, ActionType::Delete};
-        default:
+            char value = key.value_;
+            if (value == *operator_)
+            {
+                Motion motion = Motion::Go_Delete;
+                if (*operator_ == 'y')
+                    motion = Motion::Go_Copy;
+                else if (*operator_ == '>' || *operator_ == '<')
+                    motion = Motion::Go_Indent;
+                return FinishOperator(motion, ActionType::Ordinary, MultiplyCounts(prefix_count_, operator_count_));
+            }
+            if (value == 'g')
+            {
+                pending_prefix_ = PendingPrefix::G;
+                return {};
+            }
+            if (value == 'G')
+            {
+                bool explicit_count = prefix_count_.has_ || operator_count_.has_;
+                std::optional<size_t> count = MultiplyCounts(prefix_count_, operator_count_);
+                return FinishOperator(Motion::Goto_First_Noblank, explicit_count ? ActionType::To : ActionType::Max, count);
+            }
+            if (value == '%')
+            {
+                bool explicit_count = prefix_count_.has_ || operator_count_.has_;
+                if (explicit_count)
+                    return FinishOperator(Motion::Down, ActionType::To, MultiplyCounts(prefix_count_, operator_count_));
+                return FinishOperator(Motion::Down, ActionType::Match, std::nullopt);
+            }
+
+            Motion motion;
+            ActionType type;
+            if (CharacterMotion(value, motion, type))
+                return FinishOperator(motion, type, MultiplyCounts(prefix_count_, operator_count_));
+            Reset();
             return {};
         }
-        // 虽然不要求这些按键,但是我们给你的Terminal.hpp可以处理这些你键盘上的特殊按键并把他们放在了keycode里
-        // 在Vim中,它们对应着hjkl.
-
-        return editoraction;
+        Motion motion;
+        ActionType type;
+        if (KeyMotion(key, motion, type))
+            return FinishOperator(motion, type, MultiplyCounts(prefix_count_, operator_count_));
+        Reset();
+        return {};
     }
 
-    bool NormalModeParser::Merge_editoraction_number(EditorAction &editoraction_1, const EditorAction &editoraction_2)
+    EditorAction NormalModeParser::FeedG(KeyEvent key)
     {
-        if (editoraction_2.count_.has_value()) // 先合并数字
+        if (key.code_ != KeyCode::Character)
         {
-            if (editoraction_1.count_.has_value() && *(editoraction_1.count_) > 0) // 数字合并
-            {
-                if ((*editoraction_1.count_) * 10 + *(editoraction_2.count_) > Count_MAX)
-                {
-                    throw std::runtime_error("Error:Too large!");
-                    return true;
-                }
-                editoraction_1.count_ = (*(editoraction_1.count_) * 10 + *(editoraction_2.count_));
-                return true;
-            }
-            else if (*editoraction_2.count_ == 0)
-            {
-                return false;
-            }
-            else
-            {
-                editoraction_1.count_ = editoraction_2.count_;
-            }
-            return true;
+            Reset();
+            return {};
         }
-        if (editoraction_1.kind_ != ActionKind::Move && editoraction_1.count_.has_value() && *(editoraction_1.count_) > 0) // 先处理数字+[x]的组合键,并且目前只有数字
+        if (operator_.has_value())
         {
-            switch (editoraction_2.kind_)
+            std::optional<size_t> count = MultiplyCounts(prefix_count_, operator_count_);
+            switch (key.value_)
             {
-            case ActionKind::Move:
-            case ActionKind::Delete:
-            case ActionKind::Indent:
-            case ActionKind::Unindent:
-            case ActionKind::InsertBefore:
-            case ActionKind::InsertAfter:
-            case ActionKind::Shift:
-            case ActionKind::Adjust:
-            case ActionKind::Copy:
-            case ActionKind::Paste:
-            case ActionKind::Play:
-                if (editoraction_2.kind_ == ActionKind::Move && editoraction_2.type_.has_value() && *editoraction_2.type_ == ActionType::Match) // 特判%
-                {
-                    editoraction_1.kind_ = ActionKind::Jump_To;
-                    editoraction_1.motion_ = Motion::Down;
-                    editoraction_1.type_ = ActionType::Ordinary;
-                    editoraction_1.into_mode_ = editoraction_2.into_mode_;
-                    return true;
-                }
-                editoraction_1.kind_ = editoraction_2.kind_;
-                editoraction_1.motion_ = editoraction_2.motion_;
-                editoraction_1.type_ = editoraction_2.type_;
-                editoraction_1.into_mode_ = editoraction_2.into_mode_;
-                return true;
-            case ActionKind::Redo:
-            case ActionKind::Undo:
-            case ActionKind::Replace:
-                editoraction_1.kind_ = editoraction_2.kind_;
-                editoraction_1.motion_ = std::nullopt;
-                editoraction_1.type_ = editoraction_2.type_;
-                editoraction_1.into_mode_ = editoraction_2.into_mode_;
-                return true;
-            case ActionKind::Jump_To: // 要考虑G
-                if (editoraction_2.type_ == ActionType::Max)
-                {
-                    editoraction_1.kind_ = editoraction_2.kind_;
-                    editoraction_1.motion_ = Motion::Goto_First_Noblank;
-                    editoraction_1.type_ = ActionType::Ordinary;
-                    editoraction_1.into_mode_ = editoraction_2.into_mode_;
-                    return true;
-                }
-                editoraction_1.kind_ = editoraction_2.kind_;
-                editoraction_1.motion_ = editoraction_2.motion_;
-                editoraction_1.type_ = editoraction_2.type_;
-                editoraction_1.into_mode_ = editoraction_2.into_mode_;
-                return true;
+            case 'g':
+                return FinishOperator(Motion::Goto_First_Noblank, ActionType::To, count);
+            case 'e':
+                return FinishOperator(Motion::Left, ActionType::word, count);
+            case 'E':
+                return FinishOperator(Motion::Left, ActionType::WORD, count);
+            default:
+                break;
             }
+            Reset();
+            return {};
         }
-        return false;
+        switch (key.value_)
+        {
+        case 'g':
+            return Finish({ActionKind::Jump_To, Motion::Goto_First_Noblank, std::nullopt, ActionType::To}, PrefixCount());
+        case 'e':
+            return Finish({ActionKind::Move, Motion::Left, std::nullopt, ActionType::word}, PrefixCount());
+        case 'E':
+            return Finish({ActionKind::Move, Motion::Left, std::nullopt, ActionType::WORD}, PrefixCount());
+        default:
+            break;
+        }
+        Reset();
+        return {};
     }
 
-    bool NormalModeParser::Merge_editoraction_delete(EditorAction &editoraction_1, const EditorAction &editoraction_2)
+    EditorAction NormalModeParser::FeedZ(KeyEvent key)
     {
-        // 大部分情况，我们可以将c和d等价处理，C与D等价处理，except for cc dd
-        if (editoraction_1.type_.has_value()) // 已经不是单d的情况了 如dg
+        if (key.code_ != KeyCode::Character)
         {
-            switch (*editoraction_1.type_)
-            {
-            case ActionType::To:                                           // dg
-                if (editoraction_2 == (KeyEvent){KeyCode::Character, 'g'}) // dgg
-                    editoraction_1.motion_ = Motion::Goto_First_Noblank;
-                else if (editoraction_2 == (KeyEvent){KeyCode::Character, 'e'}) // dge
-                {
-                    editoraction_1.motion_ = Motion::Left;
-                    editoraction_1.type_ = ActionType::word;
-                }
-                else if (editoraction_2 == (KeyEvent){KeyCode::Character, 'E'}) // dgE
-                {
-                    editoraction_1.motion_ = Motion::Left;
-                    editoraction_1.type_ = ActionType::WORD;
-                }
-                return true;
-            }
-            return false;
+            Reset();
+            return {};
         }
-        if (editoraction_2 == (KeyEvent){KeyCode::Character, 'g'}) // d+g
+        ActionType type;
+        switch (key.value_)
         {
-            editoraction_1.motion_ = std::nullopt;
-            editoraction_1.type_ = ActionType::To;
-            return true;
+        case 't':
+            type = ActionType::Max;
+            break;
+        case 'z':
+            type = ActionType::Half;
+            break;
+        case 'b':
+            type = ActionType::Min;
+            break;
+        default:
+            Reset();
+            return {};
         }
-        if (editoraction_1.into_mode_ == Mode::Normal && editoraction_2 == (KeyEvent){KeyCode::Character, 'd'}) // d+d
-        {
-            editoraction_1.motion_ = Motion::Go_Delete;
-            editoraction_1.type_ = ActionType::Ordinary;
-            return true;
-        }
-        if (editoraction_1.into_mode_ == Mode::Insert && editoraction_2 == (KeyEvent){KeyCode::Character, 'c'}) // cc
-        {
-            editoraction_1.motion_ = Motion::Go_Delete;
-            editoraction_1.type_ = ActionType::Ordinary;
-            return true;
-        }
-        if (editoraction_2 == (KeyEvent){KeyCode::Character, 'G'}) // d+([num])+G
-        {
-            if (editoraction_1.count_.has_value())
-                editoraction_1.type_ = ActionType::To;
-            else
-                editoraction_1.type_ = ActionType::Max;
-            editoraction_1.motion_ = Motion::Goto_First_Noblank;
-            return true;
-        }
-        if (editoraction_2 == (KeyEvent){KeyCode::Character, '%'}) // d+([num])+%
-        {
-            if (editoraction_1.count_.has_value())
-            {
-                editoraction_1.motion_ = Motion::Down;
-                editoraction_1.type_ = ActionType::To;
-            }
-            else
-            {
-                editoraction_1.motion_ = Motion::Down;
-                editoraction_1.type_ = ActionType::Match;
-            }
-            return true;
-        }
-        if (editoraction_2.kind_ == ActionKind::Move) // dj dk dl dh d0 d$ d^ de dw Backspace
-        {
-            editoraction_1.motion_ = editoraction_2.motion_;
-            editoraction_1.type_ = editoraction_2.type_;
-            return true;
-        }
-        return false;
+        return Finish({ActionKind::Adjust, Motion::Goto_First_Noblank, std::nullopt, type}, PrefixCount());
     }
 
-    bool NormalModeParser::Merge_editoraction_indent(EditorAction &editoraction_1, const EditorAction &editoraction_2)
+    void NormalModeParser::Reset()
     {
-        // 大部分情况，我们可以将< 和 >对等处理
-        if (editoraction_1.type_.has_value()) // 已经不是单<的情况了 如dg
-        {
-            switch (*editoraction_1.type_)
-            {
-            case ActionType::To:                                           // +g
-                if (editoraction_2 == (KeyEvent){KeyCode::Character, 'g'}) // +gg
-                    editoraction_1.motion_ = Motion::Goto_First_Noblank;
-                return true;
-            }
-            return false;
-        }
-        if (editoraction_2 == (KeyEvent){KeyCode::Character, 'g'}) // +g
-        {
-            editoraction_1.motion_ = std::nullopt;
-            editoraction_1.type_ = ActionType::To;
-            return true;
-        }
-        if (editoraction_1.kind_ == ActionKind::Indent && editoraction_2 == (KeyEvent){KeyCode::Character, '>'}) // >>
-        {
-            editoraction_1.motion_ = Motion::Go_Indent;
-            editoraction_1.type_ = ActionType::Ordinary;
-            return true;
-        }
-        if (editoraction_1.kind_ == ActionKind::Unindent && editoraction_2 == (KeyEvent){KeyCode::Character, '<'}) // <<
-        {
-            editoraction_1.motion_ = Motion::Go_Indent;
-            editoraction_1.type_ = ActionType::Ordinary;
-            return true;
-        }
-        if (editoraction_2 == (KeyEvent){KeyCode::Character, 'G'}) // +([num])+G
-        {
-            if (editoraction_1.count_.has_value())
-                editoraction_1.type_ = ActionType::To;
-            else
-                editoraction_1.type_ = ActionType::Max;
-            editoraction_1.motion_ = Motion::Goto_First_Noblank;
-            return true;
-        }
-        if (editoraction_2 == (KeyEvent){KeyCode::Character, '%'}) // +([num])+%
-        {
-            if (editoraction_1.count_.has_value())
-            {
-                editoraction_1.motion_ = Motion::Down;
-                editoraction_1.type_ = ActionType::To;
-            }
-            else
-            {
-                editoraction_1.motion_ = Motion::Down;
-                editoraction_1.type_ = ActionType::Match;
-            }
-            return true;
-        }
-        if (editoraction_2.kind_ == ActionKind::Move) // j k l h 0 $ ^ e w Backspace
-        {
-            editoraction_1.motion_ = editoraction_2.motion_;
-            editoraction_1.type_ = editoraction_2.type_;
-            return true;
-        }
-
-        return false;
+        prefix_count_.Clear();
+        operator_count_.Clear();
+        operator_.reset();
+        pending_prefix_ = PendingPrefix::None;
+        register_name_.reset();
     }
 
-    bool NormalModeParser::Merge_editoraction_copy(EditorAction &editoraction_1, const EditorAction &editoraction_2)
+    void NormalModeParser::SetMode(Mode mode)
     {
-        if (editoraction_1.type_.has_value()) // 已经不是单y的情况了 如yg
-        {
-            switch (*editoraction_1.type_)
-            {
-            case ActionType::To:                                           // yg
-                if (editoraction_2 == (KeyEvent){KeyCode::Character, 'g'}) // ygg
-                    editoraction_1.motion_ = Motion::Goto_First_Noblank;
-                else if (editoraction_2 == (KeyEvent){KeyCode::Character, 'e'}) // yge
-                {
-                    editoraction_1.motion_ = Motion::Left;
-                    editoraction_1.type_ = ActionType::word;
-                }
-                else if (editoraction_2 == (KeyEvent){KeyCode::Character, 'E'}) // ygE
-                {
-                    editoraction_1.motion_ = Motion::Left;
-                    editoraction_1.type_ = ActionType::WORD;
-                }
-                return true;
-            }
-            return false;
-        }
-        if (editoraction_2 == (KeyEvent){KeyCode::Character, 'g'}) // y+g
-        {
-            editoraction_1.motion_ = std::nullopt;
-            editoraction_1.type_ = ActionType::To;
-            return true;
-        }
-        if (editoraction_2 == (KeyEvent){KeyCode::Character, 'y'}) // yy
-        {
-            editoraction_1.motion_ = Motion::Go_Copy;
-            editoraction_1.type_ = ActionType::Ordinary;
-            return true;
-        }
-        if (editoraction_2 == (KeyEvent){KeyCode::Character, 'G'}) // y+([num])+G
-        {
-            if (editoraction_1.count_.has_value())
-                editoraction_1.type_ = ActionType::To;
-            else
-                editoraction_1.type_ = ActionType::Max;
-            editoraction_1.motion_ = Motion::Goto_First_Noblank;
-            return true;
-        }
-        if (editoraction_2 == (KeyEvent){KeyCode::Character, '%'}) // y+([num])+%
-        {
-            if (editoraction_1.count_.has_value())
-            {
-                editoraction_1.motion_ = Motion::Down;
-                editoraction_1.type_ = ActionType::To;
-            }
-            else
-            {
-                editoraction_1.motion_ = Motion::Down;
-                editoraction_1.type_ = ActionType::Match;
-            }
-            return true;
-        }
-        if (editoraction_2.kind_ == ActionKind::Move) // yj yk yl yh y0 y$ y^ ye yw Backspace
-        {
-            editoraction_1.motion_ = editoraction_2.motion_;
-            editoraction_1.type_ = editoraction_2.type_;
-            return true;
-        }
-        return false;
-    }
-
-    void NormalModeParser::Merge_editoraction(EditorAction &editoraction_1, const EditorAction &editoraction_2)
-    {
-        if (editoraction_2.count_.has_value() || (editoraction_1.kind_ == ActionKind::None && editoraction_1.count_.has_value())) // 处理数字开头
-        {
-            if (Merge_editoraction_number(editoraction_1, editoraction_2))
-                return;
-        }
-        if (editoraction_1.kind_ == ActionKind::Delete) // 处理d+[x]
-        {
-            if (Merge_editoraction_delete(editoraction_1, editoraction_2))
-                return;
-        }
-        if (editoraction_1.kind_ == ActionKind::Indent || editoraction_1.kind_ == ActionKind::Unindent) // 处理d+[x]
-        {
-            if (Merge_editoraction_indent(editoraction_1, editoraction_2))
-                return;
-        }
-        if (editoraction_1.kind_ == ActionKind::Copy)
-        {
-            if (Merge_editoraction_copy(editoraction_1, editoraction_2))
-                return;
-        }
-        if (editoraction_1.kind_ == ActionKind::Jump_To) // 处理g+[x]
-        {
-            if (editoraction_2 == (KeyEvent){KeyCode::Character, 'g'}) // ([num]+)gg
-            {
-                editoraction_1.motion_ = Motion::Goto_First_Noblank;
-                editoraction_1.type_ = ActionType::Ordinary;
-                return;
-            }
-            if (editoraction_2.kind_ == ActionKind::Move && editoraction_2.type_.has_value() && (editoraction_2.type_ == ActionType::word || editoraction_2.type_ == ActionType::WORD) && editoraction_2.motion_.has_value() && editoraction_2.motion_ == Motion::Down) // ge gE
-            {
-                editoraction_1.kind_ = editoraction_2.kind_;
-                editoraction_1.type_ = editoraction_2.type_;
-                editoraction_1.motion_ = Motion::Left;
-                return;
-            }
-            Reset_editoraction(editoraction_1);
-            editoraction_1.kind_ = ActionKind::Undefined;
+        if (mode_ == mode)
             return;
-        }
-        if (editoraction_1.kind_ == ActionKind::Adjust) // z
+        mode_ = mode;
+        Reset();
+    }
+
+    bool NormalModeParser::Pending() const
+    {
+        return prefix_count_.has_ || operator_count_.has_ || operator_.has_value() ||
+               pending_prefix_ != PendingPrefix::None || register_name_.has_value();
+    }
+
+    std::optional<size_t> NormalModeParser::PrefixCount() const
+    {
+        if (!prefix_count_.has_)
+            return std::nullopt;
+        return prefix_count_.value_;
+    }
+
+    bool NormalModeParser::InVisual() const
+    {
+        return mode_ == Mode::Visual || mode_ == Mode::Visual_Line;
+    }
+
+    EditorAction NormalModeParser::Finish(EditorAction action, std::optional<size_t> count)
+    {
+        action.count_ = count;
+        if (register_name_.has_value())
+            action.argument_name_ = *register_name_;
+        Reset();
+        return action;
+    }
+
+    EditorAction NormalModeParser::FinishOperator(Motion motion, ActionType type, std::optional<size_t> count)
+    {
+        ActionKind kind = ActionKind::Delete;
+        Mode into_mode = Mode::Normal;
+        switch (*operator_)
         {
-            if (editoraction_2 == (KeyEvent){KeyCode::Character, 't'})
-            {
-                editoraction_1.motion_ = Motion::Goto_First_Noblank;
-                editoraction_1.type_ = ActionType::Max;
-                return;
-            }
-            else if (editoraction_2 == (KeyEvent){KeyCode::Character, 'z'})
-            {
-                editoraction_1.motion_ = Motion::Goto_First_Noblank;
-                editoraction_1.type_ = ActionType::Half;
-                return;
-            }
-            else if (editoraction_2 == (KeyEvent){KeyCode::Character, 'b'})
-            {
-                editoraction_1.motion_ = Motion::Goto_First_Noblank;
-                editoraction_1.type_ = ActionType::Min;
-                return;
-            }
+        case 'c':
+            kind = ActionKind::Delete;
+            into_mode = Mode::Insert;
+            break;
+        case 'y':
+            kind = ActionKind::Copy;
+            break;
+        case '>':
+            kind = ActionKind::Indent;
+            break;
+        case '<':
+            kind = ActionKind::Unindent;
+            break;
+        default:
+            kind = ActionKind::Delete;
+            break;
         }
-        if (editoraction_1.kind_ != ActionKind::None) // 不存在的组合，认为输入错误，直接操作中断
-        {
-            Reset_editoraction(editoraction_1);
-            editoraction_1.kind_ = ActionKind::Undefined;
-            return;
-        }
-        char temp_c = editoraction_1.argument_name_;
-        editoraction_1 = editoraction_2;
-        editoraction_1.argument_name_ = temp_c; // 保持参数名不变
-    }
-
-    void NormalModeParser::Reset_editoraction(EditorAction &editoraction_1)
-    {
-        editoraction_1.count_ = std::nullopt;
-        editoraction_1.kind_ = ActionKind::None;
-        editoraction_1.motion_ = std::nullopt;
-        editoraction_1.type_ = std::nullopt;
-        editoraction_1.into_mode_ = Mode::Normal;
-        editoraction_1.argument_name_ = '"';
-    }
-
-    EditorAction NormalModeParser::GenerateMotion(Motion motion)
-    {
-        return {ActionKind::Move, motion, std::nullopt, ActionType::Ordinary};
-    }
-
-    EditorAction NormalModeParser::GenerateCommand(ActionKind kind)
-    {
-        return {kind, std::nullopt, std::nullopt, std::nullopt};
+        return Finish({kind, motion, std::nullopt, type, into_mode}, count);
     }
 
 } // namespace sjtu

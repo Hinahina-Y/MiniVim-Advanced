@@ -81,6 +81,7 @@ namespace sjtu
         Go_Down_Line,
         Go_Up_Line,
         Goto_First_Noblank,
+        Goto_First_NonSpace,
         Left_allow_crossline,
         Right_allow_crossline,
         Go_Delete,
