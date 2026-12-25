@@ -520,13 +520,6 @@ namespace sjtu
             Position previous_cursor_{cursor_};
             bool isWORD = *type == ActionType::WORD;
             Motion effective_motion = motion;
-            if (Is_Change && effective_motion == Motion::Right)
-            {
-                const std::string &line = buffer.GetLineAt(cursor_.row_);
-                bool on_blank = cursor_.column_ >= line.size() || line[cursor_.column_] == ' ' || line[cursor_.column_] == '\t';
-                if (!on_blank)
-                    effective_motion = Motion::Down;
-            }
             switch (effective_motion)
             {
             case Motion::Left:

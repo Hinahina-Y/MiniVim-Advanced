@@ -8,23 +8,7 @@ namespace sjtu
 
     Buffer::Buffer(const std::filesystem::path &path)
     {
-        lines_.clear();
-        if (path.empty())
-        {
-            lines_.push_back("");
-            return;
-        }
-        std::string line;
-        std::ifstream in(path); // 读取文件，由ai建议我这么写
-        while (std::getline(in, line))
-        {
-            if (!line.empty() && line.back() == '\r') // 防止Windows文件带换行\r\n
-            {
-                line.pop_back();
-            }
-            lines_.push_back(line);
-        }
-        path_ = path;
+        ReadFile(path);
         // 从path指向的文件构造Buffer,你需要打开文件并且把文件内容填充进Buffer,并正确初始化一些状态.
         // 注意path可能为空的边界情况
     }
@@ -42,13 +26,14 @@ namespace sjtu
     void Buffer::ReadFile(const std::filesystem::path &path)
     {
         lines_.clear();
+        path_ = path;
         if (path.empty())
         {
             lines_.push_back("");
             return;
         }
         std::string line;
-        std::ifstream in(path); // 读取文件，由ai建议我这么写
+        std::ifstream in(path); 
         while (std::getline(in, line))
         {
             if (!line.empty() && line.back() == '\r') // 防止Windows文件带换行\r\n
@@ -57,7 +42,20 @@ namespace sjtu
             }
             lines_.push_back(line);
         }
-        path_ = path;
+        if(lines_.empty())
+        {
+            lines_.push_back("");
+        }
+    }
+
+    void Buffer::EditFile(const std::filesystem::path &path)
+    {
+        if(path.empty())
+        {
+            ReadFile(path_);
+            return;
+        }
+        ReadFile(path);
     }
 
     void Buffer::copyLine(const std::string &line, size_t row)
@@ -106,7 +104,7 @@ namespace sjtu
             return !(lines_.size() == 1 && lines_[0] == "");
         }
         std::string line;
-        std::ifstream in(path_); // 读取文件，由ai建议我这么写
+        std::ifstream in(path_); 
         int lines_index = 0;
         while (std::getline(in, line))
         {
@@ -340,19 +338,23 @@ namespace sjtu
         path_ = path;
     }
 
+     void Buffer::NoExNewlineSaveAs(const std::filesystem::path &path)
+    {
+        NoExNewlineWriteTo(path);
+        path_ = path;
+    }
+
     void Buffer::WriteTo(const std::filesystem::path &path) const
     {
         // 实际将缓冲区中的内容写入path指向的文件中
         if (path.empty())
         {
             throw std::runtime_error("Error:No File Name.");
-            return;
         }
-        std::ofstream out(path); // 写入文件，由ai建议我这么写
+        std::ofstream out(path);
         if (!out)
         {
             throw std::runtime_error("Error:Failed to open file.");
-            return;
         }
         for (size_t i = 0; i + 1 < lines_.size(); i++)
         {
@@ -363,6 +365,30 @@ namespace sjtu
         {
             out << '\n';
         }
+        if (!out)
+        {
+            throw std::runtime_error("Error:File Error.");
+        }
+        return;
+    }
+
+    void Buffer::NoExNewlineWriteTo(const std::filesystem::path &path) const
+    {
+        // 实际将缓冲区中的内容写入path指向的文件中
+        if (path.empty())
+        {
+            throw std::runtime_error("Error:No File Name.");
+        }
+        std::ofstream out(path);
+        if (!out)
+        {
+            throw std::runtime_error("Error:Failed to open file.");
+        }
+        for (size_t i = 0; i + 1 < lines_.size(); i++)
+        {
+            out << lines_[i] << '\n';
+        }
+        out << lines_[lines_.size() - 1];
         if (!out)
         {
             throw std::runtime_error("Error:File Error.");

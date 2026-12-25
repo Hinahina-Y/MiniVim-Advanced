@@ -260,8 +260,8 @@ namespace sjtu
                 {
                     Register temporary_register;
                     if (temporary_register.Execute_copy(buffer_, window_, editoraction_))
-                        register_[editoraction_.argument_name_].addRegister(std::move(temporary_register)); // 先把要删除的元素拷入寄存器
-                    window_.SetCursor(buffer_, now_cursor, false);                                          // 光标复位
+                        register_[editoraction_.argument_name_].addRegister(std::move(temporary_register));                                     // 先把要删除的元素拷入寄存器
+                    window_.SetCursor(buffer_, now_cursor, false);                                                                              // 光标复位
                     window_.ApplyDelete(buffer_, *editoraction_.motion_, editoraction_.type_, count, editoraction_.into_mode_ == Mode::Insert); // 真正的删除操作
                     window_.SetCursor(buffer_, window_.GetCursor(), editoraction_.into_mode_ == Mode::Insert);
                     window_.EnsureCursorVisible(buffer_);
@@ -355,19 +355,21 @@ namespace sjtu
                     if (window_.GetCursor().row_ + 1 < buffer_.GetLineCount())
                     {
                         s_line = buffer_.GetLineAt(window_.GetCursor().row_);
-                        if (s_line.size() > 0 && s_line[s_line.size() - 1] != ' ')
+                        
+                        std::string s_line2 = buffer_.GetLineAt(window_.GetCursor().row_ + 1);
+                        index = 0;
+                        while (index < s_line2.size() && (s_line2[index] == ' ' || s_line2[index] == '\t'))
+                        {
+                            index++;
+                            buffer_.EraseCharacter(window_.GetCursor().row_ + 1, index);
+                        }
+                        if (s_line.size() > 0 && s_line[s_line.size() - 1] != ' ' && s_line[s_line.size() - 1] != '\t'&&index < s_line2.size()&&s_line2[index]!=')')
                         {
                             buffer_.InsertCharacter(window_.GetCursor().row_, s_line.size(), ' ');
-                            s_line = buffer_.GetLineAt(window_.GetCursor().row_ + 1);
-                            index = 0;
-                            while (index < s_line.size() && (s_line[index] == ' ' || s_line[index] == '\t'))
-                            {
-                                index++;
-                                buffer_.EraseCharacter(window_.GetCursor().row_ + 1, index);
-                            }
-                            buffer_.JoinLine(window_.GetCursor().row_);
-                            window_.SetCursor(buffer_, window_.GetCursor(), false);
+                            s_line+=" ";
                         }
+                        buffer_.JoinLine(window_.GetCursor().row_);
+                        window_.SetCursor(buffer_, {window_.GetCursor().row_,s_line.size()}, false);
                         Modified = true;
                     }
                     else
@@ -915,7 +917,7 @@ namespace sjtu
             running_ = false;
             return;
         }
-        else if (trim_command == "w" || trim_command == "wq") // 处理write
+        else if (trim_command == "w" || trim_command == "wq" || trim_command == "write") // 处理write
         {
             if (SaveBuffer((std::filesystem::path)argument))
             {
@@ -938,8 +940,10 @@ namespace sjtu
                 message_ = "WARNING:No save since last change.";
                 return;
             }
-            buffer_.ReadFile((std::filesystem::path)argument);
-            buffer_.mark_.DeleteMark(0, buffer_.GetLineCount());
+            buffer_.mark_.Clear();
+            buffer_.EditFile(std::filesystem::path(argument));
+            window_.SetCursor(buffer_,window_.GetCursor(),false);
+            window_.EnsureCursorVisible(buffer_);
             undo_list.clear();
             undo_position_ = 0;
             DealUndoList();
@@ -1314,13 +1318,17 @@ namespace sjtu
         // 1. path为空时调用Save,否则调用SaveAs
         // 2. 捕获保存时的异常,把错误写入message_并返回false
         // 3. 成功后生成包含文件名和行数的提示,返回true,供wq判断是否可以退出
-        if (!buffer_.IsModified() && !(buffer_.GetLineCount() == 1 && buffer_.GetLineAt(0) == "") && (buffer_.Same_path(path)))
-        {
-            message_ = "No thing renewed.";
-            return true;
-        }
         try
         {
+            if (!buffer_.IsModified() && !(buffer_.GetLineCount() == 1 && buffer_.GetLineAt(0) == ""))
+            {
+                if ((buffer_.Same_path(path)))
+                {
+                    message_ = "No thing renewed.";
+                    return true;
+                }
+                buffer_.NoExNewlineSaveAs(path);
+            }
             if (path.empty())
             {
                 buffer_.Save();

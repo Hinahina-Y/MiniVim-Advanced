@@ -44,12 +44,15 @@ namespace sjtu
         bool Same_path(const std::filesystem::path &path) const;//检测保存地址是否相同
         void Save();
         void SaveAs(const std::filesystem::path &path); // 保存地址
+        void NoExNewlineSaveAs(const std::filesystem::path &path); // 保存地址
         void ReadFile(const std::filesystem::path &path = {});
+        void EditFile(const std::filesystem::path &path);
 
         Mark mark_;
 
     private:
         void WriteTo(const std::filesystem::path &path) const;
+        void NoExNewlineWriteTo(const std::filesystem::path &path) const;
 
         std::vector<std::string> lines_; // 文件每行的字符内容,不包含末尾换行符
         std::filesystem::path path_;     // 打开文件的路径
