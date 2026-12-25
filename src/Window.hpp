@@ -58,6 +58,7 @@ namespace sjtu
         // allow_line_end为true时允许停在最后一个字符之后,供插入模式使用
         void SetCursor(const Buffer &buffer, Position position, bool allow_line_end);
         void SetAnchor(Position position);
+        void SetCurswant(const std::string& line,size_t buffer_column);
         const Position &GetCursor() const;
         const Position &GetAnchor() const;
         const Viewport &GetViewport() const;

@@ -384,7 +384,7 @@ namespace sjtu
         {
             if(cursor_.row_<buffer.GetLineCount()&&cursor_.column_<buffer.GetLineAt(cursor_.row_).size())
                 buffer.ReplaceCharacter(cursor_.row_,cursor_.column_,c);
-            ApplyMotion(buffer,Motion::Right_allow_crossline, 1);
+            ApplyMotion(buffer,Motion::Right, 1);
             steps++;
             if(cursor_.row_+1==buffer.GetLineCount()&&cursor_.column_==buffer.GetLineAt(cursor_.row_).size())//end_pos在界外
                 break;
@@ -519,12 +519,50 @@ namespace sjtu
         {
             Position previous_cursor_{cursor_};
             bool isWORD = *type == ActionType::WORD;
-            Motion effective_motion = motion;
-            switch (effective_motion)
+            bool special_cw = Is_Change && motion == Motion::Right;
+            if (special_cw)
+            {
+                const std::string &line = buffer.GetLineAt(cursor_.row_);
+                bool on_blank = cursor_.column_ >= line.size() || line[cursor_.column_] == ' ' || line[cursor_.column_] == '\t';
+                special_cw = !on_blank;
+            }
+            if (special_cw)
+            {
+                ApplyMoveword(buffer, Motion::Down, isWORD, 1);
+                if (count > 1)
+                {
+                    Position endpoint = cursor_;
+                    for (size_t remaining = count - 1; remaining > 0 && endpoint.row_ < buffer.GetLineCount(); remaining--)
+                    {
+                        size_t column = endpoint.column_ + 1;
+                        const std::string &line = buffer.GetLineAt(endpoint.row_);
+                        while (column < line.size() && Assist::WordJudge(line[column], isWORD) == 0)
+                            column++;
+                        if (column >= line.size())
+                        {
+                            endpoint = {buffer.GetLineCount() - 1, buffer.GetLineAt(buffer.GetLineCount() - 1).size() - 1};
+                            break;
+                        }
+                        size_t end_column = column;
+                        while (end_column + 1 < line.size() && Assist::WordJudge(line[end_column + 1], isWORD) != 0)
+                            end_column++;
+                        endpoint = {endpoint.row_, end_column};
+                    }
+                    SetCursor(buffer, endpoint, false);
+                }
+                if (previous_cursor_ < cursor_)
+                {
+                    buffer.EraseCharacters(previous_cursor_.row_, previous_cursor_.column_, cursor_.row_, cursor_.column_ + 1);
+                    cursor_ = previous_cursor_;
+                    SetCursor(buffer, previous_cursor_, false);
+                }
+                break;
+            }
+            switch (motion)
             {
             case Motion::Left:
             case Motion::Up:
-                ApplyMoveword(buffer, effective_motion, isWORD, count);
+                ApplyMoveword(buffer, motion, isWORD, count);
                 if (cursor_ < previous_cursor_)
                 {
                     buffer.EraseCharacters(cursor_.row_, cursor_.column_, previous_cursor_.row_, previous_cursor_.column_);
@@ -532,7 +570,7 @@ namespace sjtu
                 }
                 break;
             case Motion::Right:
-                ApplyMoveword(buffer, effective_motion, isWORD, count);
+                ApplyMoveword(buffer, motion, isWORD, count);
                 if (previous_cursor_ < cursor_)
                 {
                     buffer.EraseCharacters(previous_cursor_.row_, previous_cursor_.column_, cursor_.row_, cursor_.column_);
@@ -540,7 +578,7 @@ namespace sjtu
                 }
                 break;
             case Motion::Down:
-                ApplyMoveword(buffer, effective_motion, isWORD, count);
+                ApplyMoveword(buffer, motion, isWORD, count);
                 buffer.EraseCharacters(previous_cursor_.row_, previous_cursor_.column_, cursor_.row_, cursor_.column_ + 1);
                 SetCursor(buffer, previous_cursor_, false);
                 break;
@@ -990,6 +1028,11 @@ namespace sjtu
         }
         cursor_ = position;
         EnsureCursorVisible(buffer);
+    }
+
+    void Window::SetCurswant(const std::string& line,size_t buffer_column)
+    {
+        desired_column_=BufferColumnToRenderColumn(line,buffer_column);
     }
 
     void Window::MoveLeft(const Buffer &buffer, std::size_t count)

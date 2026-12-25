@@ -350,7 +350,7 @@ namespace sjtu
                 Largely_Reset();
                 return;
             case ActionKind::MergeLine: // 处理J
-                for (index = 1; index <= count; index++)
+                for (size_t ti= 1; ti <= count; ti++)
                 {
                     if (window_.GetCursor().row_ + 1 < buffer_.GetLineCount())
                     {
@@ -369,7 +369,7 @@ namespace sjtu
                             s_line+=" ";
                         }
                         buffer_.JoinLine(window_.GetCursor().row_);
-                        window_.SetCursor(buffer_, {window_.GetCursor().row_,s_line.size()}, false);
+                        window_.SetCursor(buffer_, {window_.GetCursor().row_,(s_line.size()!=0)?(s_line.size()-1):(0)}, false);
                         Modified = true;
                     }
                     else
@@ -518,6 +518,7 @@ namespace sjtu
                 if (cursor_pos.column_ + count > line_length)
                 {
                     message_ = "WRONG:No Enough characters.";
+                    return;
                 }
 
                 if (key.code_ == KeyCode::Character)
@@ -540,6 +541,7 @@ namespace sjtu
                     window_.EnsureCursorVisible(buffer_);
                 }
                 window_.SetCursor(buffer_, window_.GetCursor(), false);
+                window_.SetCurswant(buffer_.GetLineAt(window_.GetCursor().row_),window_.GetCursor().column_);
             }
             else if (mode_ == Mode::Visual)
             {
@@ -942,7 +944,7 @@ namespace sjtu
             }
             buffer_.mark_.Clear();
             buffer_.EditFile(std::filesystem::path(argument));
-            window_.SetCursor(buffer_,window_.GetCursor(),false);
+            window_.SetCursor(buffer_,{0,0},false);
             window_.EnsureCursorVisible(buffer_);
             undo_list.clear();
             undo_position_ = 0;

@@ -150,14 +150,41 @@ namespace sjtu
             {
                 set_reg_kind(RegKind::charReg);
                 Motion effective_motion = *editoraction.motion_;
-                if (editoraction.into_mode_ == Mode::Insert && effective_motion == Motion::Right)
+                bool special_cw = editoraction.into_mode_ == Mode::Insert && effective_motion == Motion::Right;
+                if (special_cw)
                 {
                     const std::string &line = buffer.GetLineAt(window.GetCursor().row_);
                     bool on_blank = window.GetCursor().column_ >= line.size() || line[window.GetCursor().column_] == ' ' || line[window.GetCursor().column_] == '\t';
-                    if (!on_blank)
-                        effective_motion = Motion::Down;
+                    special_cw = !on_blank;
                 }
-                temporary_window.ApplyMoveword(buffer, effective_motion, *editoraction.type_ == ActionType::WORD, count);
+                if (special_cw)
+                {
+                    temporary_window.ApplyMoveword(buffer, Motion::Down, *editoraction.type_ == ActionType::WORD, 1);
+                    if (count > 1)
+                    {
+                        Position endpoint = temporary_window.GetCursor();
+                        for (size_t remaining = count - 1; remaining > 0; remaining--)
+                        {
+                            size_t column = endpoint.column_ + 1;
+                            const std::string &line = buffer.GetLineAt(endpoint.row_);
+                            while (column < line.size() && Assist::WordJudge(line[column], *editoraction.type_ == ActionType::WORD) == 0)
+                                column++;
+                            if (column >= line.size())
+                            {
+                                endpoint = {buffer.GetLineCount() - 1, buffer.GetLineAt(buffer.GetLineCount() - 1).size() - 1};
+                                break;
+                            }
+                            size_t end_column = column;
+                            while (end_column + 1 < line.size() && Assist::WordJudge(line[end_column + 1], *editoraction.type_ == ActionType::WORD) != 0)
+                                end_column++;
+                            endpoint = {endpoint.row_, end_column};
+                        }
+                        temporary_window.SetCursor(buffer, endpoint, true);
+                    }
+                    effective_motion = Motion::Down;
+                }
+                else
+                    temporary_window.ApplyMoveword(buffer, effective_motion, *editoraction.type_ == ActionType::WORD, count);
                 if (temporary_window.GetCursor() < window.GetCursor())
                 {
                     Position temp_cursor;
@@ -166,7 +193,7 @@ namespace sjtu
                     temporary_window.SetCursor(buffer, temp_cursor, true);
                 }
                 Position end_pos = temporary_window.GetCursor();
-                if (effective_motion == Motion::Down)
+                if (special_cw || effective_motion == Motion::Down)
                     end_pos.column_++;
                 Copy_into_Reg(buffer, window.GetCursor(), end_pos);
                 window.SetCursor(buffer, window.GetCursor(), false);

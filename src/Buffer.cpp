@@ -33,7 +33,7 @@ namespace sjtu
             return;
         }
         std::string line;
-        std::ifstream in(path); 
+        std::ifstream in(path);
         while (std::getline(in, line))
         {
             if (!line.empty() && line.back() == '\r') // 防止Windows文件带换行\r\n
@@ -42,7 +42,7 @@ namespace sjtu
             }
             lines_.push_back(line);
         }
-        if(lines_.empty())
+        if (lines_.empty())
         {
             lines_.push_back("");
         }
@@ -50,7 +50,7 @@ namespace sjtu
 
     void Buffer::EditFile(const std::filesystem::path &path)
     {
-        if(path.empty())
+        if (path.empty())
         {
             ReadFile(path_);
             return;
@@ -104,7 +104,7 @@ namespace sjtu
             return !(lines_.size() == 1 && lines_[0] == "");
         }
         std::string line;
-        std::ifstream in(path_); 
+        std::ifstream in(path_);
         int lines_index = 0;
         while (std::getline(in, line))
         {
@@ -154,20 +154,20 @@ namespace sjtu
 
     void Buffer::InsertString(std::size_t row, std::size_t column, std::string_view s)
     {
-        if(row>=lines_.size()||column>lines_[row].size())
+        if (row >= lines_.size() || column > lines_[row].size())
         {
             return;
         }
-        lines_[row].insert(column,s);
+        lines_[row].insert(column, s);
     }
 
     void Buffer::InsertLines(std::size_t row, const std::vector<std::string> &insert_lines)
     {
-        if(row>lines_.size())
+        if (row > lines_.size())
         {
             return;
         }
-        lines_.insert(lines_.begin()+row,insert_lines.begin(),insert_lines.end());
+        lines_.insert(lines_.begin() + row, insert_lines.begin(), insert_lines.end());
     }
 
     void Buffer::EraseCharacter(std::size_t row, std::size_t column) // 在这个位置按下删除
@@ -229,7 +229,7 @@ namespace sjtu
             std::swap(row_left, row_right);
             std::swap(column_left, column_right);
             column_left++;
-            column_right++;//保证[left,right)
+            column_right++; // 保证[left,right)
         }
         if (row_right >= lines_.size())
         {
@@ -238,7 +238,7 @@ namespace sjtu
         }
         if (column_left >= lines_[row_left].size())
         {
-            column_left=lines_[row_left].size();
+            column_left = lines_[row_left].size();
         }
         if (column_right > lines_[row_right].size())
         {
@@ -323,7 +323,7 @@ namespace sjtu
 
     bool Buffer::Same_path(const std::filesystem::path &path) const
     {
-        return path_==path;
+        return path_ == path;
     }
 
     void Buffer::Save()
@@ -335,13 +335,15 @@ namespace sjtu
     void Buffer::SaveAs(const std::filesystem::path &path)
     {
         WriteTo(path);
-        path_ = path;
+        if (path_.empty())
+            path_ = path;
     }
 
-     void Buffer::NoExNewlineSaveAs(const std::filesystem::path &path)
+    void Buffer::NoExNewlineSaveAs(const std::filesystem::path &path)
     {
         NoExNewlineWriteTo(path);
-        path_ = path;
+        if (path_.empty())
+            path_ = path;
     }
 
     void Buffer::WriteTo(const std::filesystem::path &path) const
