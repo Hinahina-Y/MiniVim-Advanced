@@ -476,7 +476,7 @@ namespace sjtu
             case ActionKind::Adjust:
                 if (editoraction_.type_.has_value() && editoraction_.motion_.has_value())
                 {
-                    window_.AdjustViewport(buffer_, *editoraction_.motion_, *editoraction_.type_, count);
+                    window_.AdjustViewport(buffer_, *editoraction_.motion_, *editoraction_.type_, count, editoraction_.count_.has_value());
                     Largely_Reset();
                     return;
                 }
@@ -1300,7 +1300,7 @@ namespace sjtu
             case ActionKind::Adjust:
                 if (editoraction_.type_.has_value() && editoraction_.motion_.has_value())
                 {
-                    window_.AdjustViewport(buffer_, *editoraction_.motion_, *editoraction_.type_, count);
+                    window_.AdjustViewport(buffer_, *editoraction_.motion_, *editoraction_.type_, count, editoraction_.count_.has_value());
                     Largely_Reset();
                     return;
                 }

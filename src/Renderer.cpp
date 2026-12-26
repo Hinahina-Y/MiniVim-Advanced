@@ -130,7 +130,7 @@ namespace sjtu
                     Line_Highlight_tag = "\x1b[30;47m";
                 // 拼接整行高亮,处理字符高亮
                 line = DisplayHighlight(Highlight, line.substr(l, r - l), {screen_row + viewport.top_, l}, r - l, Line_Highlight_tag);
-                AppendClearedLine(frame, line, line.size() + 5, true);
+                AppendClearedLine(frame, line, viewport.columns_, true);
             }
         }
 

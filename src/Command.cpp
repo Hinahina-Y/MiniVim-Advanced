@@ -257,7 +257,7 @@ namespace sjtu
             case 'E' & 0x1FU:
                 return Finish({ActionKind::Adjust, Motion::Down, std::nullopt, ActionType::Ordinary}, PrefixCount());
             case 'Y' & 0x1FU:
-                return Finish({ActionKind::Adjust, Motion::Down, std::nullopt, ActionType::Ordinary}, PrefixCount());
+                return Finish({ActionKind::Adjust, Motion::Up, std::nullopt, ActionType::Ordinary}, PrefixCount());
             case 'D' & 0x1FU:
                 return Finish({ActionKind::Adjust, Motion::Go_Down_Line, std::nullopt, ActionType::Half}, PrefixCount());
             case 'U' & 0x1FU:

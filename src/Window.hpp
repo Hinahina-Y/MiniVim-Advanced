@@ -42,7 +42,7 @@ namespace sjtu
         Position String_searching(const Buffer &buffer, Motion motion, std::string search_string);
 
         void EnsureCursorVisible(const Buffer &buffer);
-        void AdjustViewport(const Buffer &buffer, Motion motion, ActionType type, size_t count);
+        void AdjustViewport(const Buffer &buffer, Motion motion, ActionType type, size_t count, bool Has_Count);
 
         void ApplyDelete(Buffer &buffer, Motion motion, std::optional<ActionType> type, size_t count, bool Is_Change);
         void ApplyIndent(Buffer &buffer, Motion motion, std::optional<ActionType> type, bool Is_Indent, size_t count);

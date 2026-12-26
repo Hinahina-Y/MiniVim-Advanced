@@ -529,8 +529,9 @@ namespace sjtu
             if (special_cw)
             {
                 const std::string &line = buffer.GetLineAt(cursor_.row_);
+                int current_type = Assist::WordJudge(line[cursor_.column_], isWORD);
                 bool at_word_end = cursor_.column_ + 1 >= line.size() ||
-                                   Assist::WordJudge(line[cursor_.column_ + 1], isWORD) == 0;
+                                   Assist::WordJudge(line[cursor_.column_ + 1], isWORD) != current_type;
                 if (!at_word_end)
                     ApplyMoveword(buffer, Motion::Down, isWORD, 1);
                 if (count > 1)
@@ -558,12 +559,12 @@ namespace sjtu
                 {
                     buffer.EraseCharacters(previous_cursor_.row_, previous_cursor_.column_, cursor_.row_, cursor_.column_ + 1);
                     cursor_ = previous_cursor_;
-                    SetCursor(buffer, previous_cursor_, false);
+                    SetCursor(buffer, previous_cursor_, Is_Change);
                 }
                 else if (previous_cursor_ == cursor_)
                 {
                     buffer.EraseCharacters(previous_cursor_.row_, previous_cursor_.column_, previous_cursor_.row_, previous_cursor_.column_ + 1);
-                    SetCursor(buffer, previous_cursor_, false);
+                    SetCursor(buffer, previous_cursor_, Is_Change);
                 }
                 break;
             }
@@ -850,8 +851,9 @@ namespace sjtu
         }
     }
 
-    void Window::AdjustViewport(const Buffer &buffer, Motion motion, ActionType type, size_t count)
+    void Window::AdjustViewport(const Buffer &buffer, Motion motion, ActionType type, size_t count, bool Has_Count)
     {
+        const size_t scroll_step = Has_Count ? count : std::max<size_t>(1, viewport_.rows_ / 2);
         switch (type)
         {
         case ActionType::Ordinary:
@@ -864,9 +866,7 @@ namespace sjtu
                 else
                     viewport_.top_ = 0;
                 if (cursor_.row_ >= viewport_.top_ + viewport_.rows_)
-                    cursor_.row_ = viewport_.top_ + viewport_.rows_ - 1;
-                else if (cursor_.row_ < viewport_.top_)
-                    cursor_.row_ = viewport_.top_;
+                    MoveUp(buffer, cursor_.row_ - (viewport_.top_ + viewport_.rows_ - 1));
                 SetCursor(buffer, cursor_, false);
                 break;
             case Motion::Down:
@@ -874,10 +874,8 @@ namespace sjtu
                     viewport_.top_ += count;
                 else
                     viewport_.top_ = buffer.GetLineCount() - 1;
-                if (cursor_.row_ >= viewport_.top_ + viewport_.rows_)
-                    cursor_.row_ = viewport_.top_ + viewport_.rows_ - 1;
-                else if (cursor_.row_ < viewport_.top_)
-                    cursor_.row_ = viewport_.top_;
+                if (cursor_.row_ < viewport_.top_)
+                    MoveDown(buffer, viewport_.top_ - cursor_.row_);
                 SetCursor(buffer, cursor_, false);
                 break;
             case Motion::Go_Up_Line:
@@ -907,37 +905,28 @@ namespace sjtu
                 SetCursor(buffer, cursor_, false);
                 break;
             }
+            break;
         }
         case ActionType::Half:
         {
             switch (motion)
             {
             case Motion::Go_Up_Line:
-                if (viewport_.top_ > viewport_.rows_ / 2)
-                {
-                    viewport_.top_ -= viewport_.rows_ / 2;
-                    cursor_.row_ -= viewport_.rows_ / 2;
-                }
+                MoveUp(buffer, scroll_step);
+                if (viewport_.top_ > scroll_step)
+                    viewport_.top_ -= scroll_step;
                 else
-                {
-                    cursor_.row_ -= viewport_.top_;
                     viewport_.top_ = 0;
-                }
                 SetCursor(buffer, cursor_, false);
                 break;
             case Motion::Go_Down_Line:
-                if (viewport_.top_ + count * viewport_.rows_ / 2 < buffer.GetLineCount())
-                {
-                    viewport_.top_ += viewport_.rows_ / 2;
-                    cursor_.row_ += viewport_.rows_ / 2;
-                }
-                else
-                {
-                    cursor_.row_ = buffer.GetLineCount() - 1;
-                    viewport_.top_ = buffer.GetLineCount() - 1;
-                }
+            {
+                MoveDown(buffer, scroll_step);
+                size_t max_top = buffer.GetLineCount() > viewport_.rows_ ? buffer.GetLineCount() - viewport_.rows_ : 0;
+                viewport_.top_ = std::min(viewport_.top_ + scroll_step, max_top);
                 SetCursor(buffer, cursor_, false);
                 break;
+            }
             case Motion::Goto_First_Noblank:
             {
                 size_t center = (viewport_.rows_ - 1) / 2;
@@ -950,19 +939,16 @@ namespace sjtu
         case ActionType::Max:
         {
             if (motion == Motion::Goto_First_Noblank)
-                viewport_.top_ = cursor_.row_ > 5 ? cursor_.row_ - 5 : 0;
+                viewport_.top_ = cursor_.row_;
             break;
         }
         case ActionType::Min:
             if (motion == Motion::Goto_First_Noblank)
             {
-                size_t top = cursor_.row_ + 1 > viewport_.rows_ ? cursor_.row_ + 1 - viewport_.rows_ : 0;
-                if (buffer.GetLineCount() > cursor_.row_ + 5)
-                {
-                    size_t limit = cursor_.row_ + 6 > viewport_.rows_ ? cursor_.row_ + 6 - viewport_.rows_ : 0;
-                    top = std::max(top, limit);
-                }
-                viewport_.top_ = top;
+                if (viewport_.rows_ > cursor_.row_)
+                    viewport_.top_ = 0;
+                else
+                    viewport_.top_ = cursor_.row_ + 1 - viewport_.rows_;
             }
             break;
         }

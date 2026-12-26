@@ -161,10 +161,12 @@ namespace sjtu
                 if (special_cw)
                 {
                     const std::string &line = buffer.GetLineAt(window.GetCursor().row_);
+                    bool isWORD = *editoraction.type_ == ActionType::WORD;
+                    int current_type = Assist::WordJudge(line[window.GetCursor().column_], isWORD);
                     bool at_word_end = window.GetCursor().column_ + 1 >= line.size() ||
-                                       Assist::WordJudge(line[window.GetCursor().column_ + 1], *editoraction.type_ == ActionType::WORD) == 0;
+                                       Assist::WordJudge(line[window.GetCursor().column_ + 1], isWORD) != current_type;
                     if (!at_word_end)
-                        temporary_window.ApplyMoveword(buffer, Motion::Down, *editoraction.type_ == ActionType::WORD, 1);
+                        temporary_window.ApplyMoveword(buffer, Motion::Down, isWORD, 1);
                     if (count > 1)
                     {
                         Position endpoint = temporary_window.GetCursor();
