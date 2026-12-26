@@ -15,6 +15,11 @@ namespace sjtu
     {
         // 匿名namespace,提供了只给当前文件使用的辅助函数
 
+        bool IsCommandAbbreviation(const std::string &value, const std::string &full)
+        {
+            return !value.empty() && value.size() <= full.size() && full.compare(0, value.size(), value) == 0;
+        }
+
         std::string Trim(std::string value)
         {
             // 去掉字符串两端的空白,保留中间的内容;全部是空白时返回空字符串
@@ -892,7 +897,7 @@ namespace sjtu
             return;
         }
         size_t index_firstspace = 0;
-        while (index_firstspace < trim_command.size() && trim_command[index_firstspace] != ' ' && trim_command[index_firstspace] != ' ')
+        while (index_firstspace < trim_command.size() && trim_command[index_firstspace] != ' ' && trim_command[index_firstspace] != '\t')
         {
             index_firstspace++;
         }
@@ -909,7 +914,11 @@ namespace sjtu
             force_target = true;
             trim_command = trim_command.substr(0, trim_command.size() - 1);
         }
-        if (trim_command == "q" || trim_command == "quit") // 处理quit
+        bool is_quit = IsCommandAbbreviation(trim_command, "quit");
+        bool is_write = IsCommandAbbreviation(trim_command, "write");
+        bool is_wq = trim_command == "wq";
+        bool is_edit = IsCommandAbbreviation(trim_command, "edit");
+        if (is_quit) // 处理quit
         {
             if (!force_target && buffer_.IsModified())
             {
@@ -919,23 +928,15 @@ namespace sjtu
             running_ = false;
             return;
         }
-        else if (trim_command == "w" || trim_command == "wq" || trim_command == "write") // 处理write
+        else if (is_write || is_wq) // 处理write
         {
-            if (SaveBuffer((std::filesystem::path)argument))
-            {
-                if (trim_command == "wq")
-                {
-                    running_ = false;
-                    return;
-                }
-            }
-            else if (trim_command == "wq" && force_target)
+            if (SaveBuffer((std::filesystem::path)argument) && is_wq)
             {
                 running_ = false;
                 return;
             }
         }
-        else if (trim_command == "e" || trim_command == "edit")
+        else if (is_edit)
         {
             if (!force_target && buffer_.IsModified())
             {

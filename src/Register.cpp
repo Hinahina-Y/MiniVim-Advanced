@@ -12,7 +12,7 @@ namespace sjtu
     {
         if (end_pos < start_pos || start_pos == end_pos)
             return;
-        reg_kind = RegKind::charReg;//强制变为列型
+        reg_kind = RegKind::charReg; // 强制变为列型
         size_t row = start_pos.row_, index = 0;
         if (row == end_pos.row_)
         {
@@ -35,7 +35,7 @@ namespace sjtu
     }
     void Register::Copy_into_Reg(const Buffer &buffer, size_t row_up, size_t row_down) // 复制[up,down)行的内容
     {
-        reg_kind = RegKind::lineReg;//强制变为行型
+        reg_kind = RegKind::lineReg; // 强制变为行型
         if (row_down > buffer.GetLineCount())
         {
             row_down = buffer.GetLineCount();
@@ -67,7 +67,7 @@ namespace sjtu
                 while (index < reg2_.size())
                 {
                     buffer.InsertString(window.GetCursor().row_, window.GetCursor().column_, reg2_[index]);
-                    window.SetCursor(buffer, {window.GetCursor().row_, window.GetCursor().column_ + reg2_[index].size()}, true);
+                    window.SetCursor(buffer, {window.GetCursor().row_, std::max(window.GetCursor().column_ + reg2_[index].size(),(size_t)1)-1}, true);
                     if (index + 1 < reg2_.size())
                     {
                         buffer.SplitLine(window.GetCursor().row_, window.GetCursor().column_);
@@ -132,7 +132,8 @@ namespace sjtu
                     std::swap(temporary_window, window);
                 }
                 Copy_into_Reg(buffer, window.GetCursor(), temporary_window.GetCursor());
-                window.SetCursor(buffer, window.GetCursor(), false);
+                if (temporary_window.GetCursor() < window.GetCursor())
+                    window.SetCursor(buffer, temporary_window.GetCursor(), false);
                 return !(reg2_.empty());
             default:
                 break;
@@ -159,7 +160,11 @@ namespace sjtu
                 }
                 if (special_cw)
                 {
-                    temporary_window.ApplyMoveword(buffer, Motion::Down, *editoraction.type_ == ActionType::WORD, 1);
+                    const std::string &line = buffer.GetLineAt(window.GetCursor().row_);
+                    bool at_word_end = window.GetCursor().column_ + 1 >= line.size() ||
+                                       Assist::WordJudge(line[window.GetCursor().column_ + 1], *editoraction.type_ == ActionType::WORD) == 0;
+                    if (!at_word_end)
+                        temporary_window.ApplyMoveword(buffer, Motion::Down, *editoraction.type_ == ActionType::WORD, 1);
                     if (count > 1)
                     {
                         Position endpoint = temporary_window.GetCursor();
@@ -229,7 +234,7 @@ namespace sjtu
             }
             else
             {
-                match_pos.column_+1;
+                match_pos.column_ + 1;
             }
             Copy_into_Reg(buffer, window.GetCursor(), match_pos);
             window.SetCursor(buffer, window.GetCursor(), false);
@@ -250,7 +255,7 @@ namespace sjtu
             else if (editoraction.motion_ == Motion::Right)
                 paste_outo_buffer(buffer, window, {window.GetCursor().row_, window.GetCursor().column_ + 1}, count);
         }
-        if (reg_kind == RegKind::lineReg)   
+        if (reg_kind == RegKind::lineReg)
         {
             if (editoraction.motion_ == Motion::Left)
             {

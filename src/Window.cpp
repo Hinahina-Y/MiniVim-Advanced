@@ -528,7 +528,11 @@ namespace sjtu
             }
             if (special_cw)
             {
-                ApplyMoveword(buffer, Motion::Down, isWORD, 1);
+                const std::string &line = buffer.GetLineAt(cursor_.row_);
+                bool at_word_end = cursor_.column_ + 1 >= line.size() ||
+                                   Assist::WordJudge(line[cursor_.column_ + 1], isWORD) == 0;
+                if (!at_word_end)
+                    ApplyMoveword(buffer, Motion::Down, isWORD, 1);
                 if (count > 1)
                 {
                     Position endpoint = cursor_;
@@ -554,6 +558,11 @@ namespace sjtu
                 {
                     buffer.EraseCharacters(previous_cursor_.row_, previous_cursor_.column_, cursor_.row_, cursor_.column_ + 1);
                     cursor_ = previous_cursor_;
+                    SetCursor(buffer, previous_cursor_, false);
+                }
+                else if (previous_cursor_ == cursor_)
+                {
+                    buffer.EraseCharacters(previous_cursor_.row_, previous_cursor_.column_, previous_cursor_.row_, previous_cursor_.column_ + 1);
                     SetCursor(buffer, previous_cursor_, false);
                 }
                 break;
@@ -930,27 +939,30 @@ namespace sjtu
                 SetCursor(buffer, cursor_, false);
                 break;
             case Motion::Goto_First_Noblank:
-                if (cursor_.row_ < viewport_.rows_ / 2)
-                    viewport_.top_ = 0;
-                else
-                    viewport_.top_ = cursor_.row_ - viewport_.rows_ / 2;
+            {
+                size_t center = (viewport_.rows_ - 1) / 2;
+                viewport_.top_ = cursor_.row_ > center ? cursor_.row_ - center : 0;
                 break;
+            }
             }
             break;
         }
         case ActionType::Max:
         {
             if (motion == Motion::Goto_First_Noblank)
-                viewport_.top_ = cursor_.row_;
+                viewport_.top_ = cursor_.row_ > 5 ? cursor_.row_ - 5 : 0;
             break;
         }
         case ActionType::Min:
             if (motion == Motion::Goto_First_Noblank)
             {
-                if (viewport_.rows_ > cursor_.row_)
-                    viewport_.top_ = 0;
-                else
-                    viewport_.top_ = cursor_.row_ + 1 - viewport_.rows_;
+                size_t top = cursor_.row_ + 1 > viewport_.rows_ ? cursor_.row_ + 1 - viewport_.rows_ : 0;
+                if (buffer.GetLineCount() > cursor_.row_ + 5)
+                {
+                    size_t limit = cursor_.row_ + 6 > viewport_.rows_ ? cursor_.row_ + 6 - viewport_.rows_ : 0;
+                    top = std::max(top, limit);
+                }
+                viewport_.top_ = top;
             }
             break;
         }
