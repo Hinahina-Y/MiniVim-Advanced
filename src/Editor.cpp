@@ -226,7 +226,7 @@ namespace sjtu
                 switch (*editoraction_.type_)
                 {
                 case ActionType::Ordinary:
-                    window_.ApplyMotion(buffer_, *editoraction_.motion_, count);
+                    window_.ApplyMotion(buffer_, *editoraction_.motion_, count, false);
                     break;
                 case ActionType::word:
                 case ActionType::WORD:

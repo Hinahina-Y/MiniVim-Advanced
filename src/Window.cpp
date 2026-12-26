@@ -152,7 +152,7 @@ namespace sjtu
         ApplyMotion(buffer, motion, 1);
     }
 
-    bool Window::ApplyMotion(const Buffer &buffer, Motion motion, size_t count)
+    bool Window::ApplyMotion(const Buffer &buffer, Motion motion, size_t count, bool allow_line_end)
     {
         // 1. 根据方向调用对应的移动函数,Basic中每次移动一步,在Advanced中你可以改变count/添加别的case
         // 2. 将行列限制在Normal模式的合法范围内(Buffer应始终至少有一行)
@@ -168,6 +168,14 @@ namespace sjtu
             break;
         case Motion::Right:
             MoveRight(buffer, count);
+            if (!allow_line_end)
+            {
+                const std::string &line = buffer.GetLineAt(cursor_.row_);
+                if (line.empty())
+                    cursor_.column_ = 0;
+                else if (cursor_.column_ >= line.size())
+                    cursor_.column_ = line.size() - 1;
+            }
             break;
         case Motion::Down:
             MoveDown(buffer, count);
@@ -184,7 +192,15 @@ namespace sjtu
             MoveRight(buffer, buffer.GetLineAt(cursor_.row_).size());
             size_t steps = std::min(count - 1, buffer.GetLineCount() - 1 - cursor_.row_);
             cursor_.row_ += steps;
-            MoveRight(buffer, buffer.GetLineAt(cursor_.row_).size());
+            const std::string &line = buffer.GetLineAt(cursor_.row_);
+            MoveRight(buffer, line.size());
+            if (!allow_line_end)
+            {
+                if (line.empty())
+                    cursor_.column_ = 0;
+                else if (cursor_.column_ >= line.size())
+                    cursor_.column_ = line.size() - 1;
+            }
             desired_column_ = (size_t)1 << 28;
             break;
         }

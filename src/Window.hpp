@@ -27,7 +27,7 @@ namespace sjtu
         void Resize(ScreenSize terminal_size);
 
         void ApplyMotion(const Buffer &buffer, Motion motion);
-        bool ApplyMotion(const Buffer &buffer, Motion motion, size_t count);
+        bool ApplyMotion(const Buffer &buffer, Motion motion, size_t count, bool allow_line_end = true);
         bool MotionFailed(const Buffer &buffer, Motion motion, size_t count);
 
         void ApplyMoveword(const Buffer &buffer, Motion motion, bool rule_type, size_t count);

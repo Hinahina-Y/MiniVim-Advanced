@@ -9,13 +9,37 @@ namespace sjtu
     namespace
     {
 
+        size_t DisplayLength(std::string_view contents)
+        {
+            size_t length = 0;
+            for (size_t index = 0; index < contents.size();)
+            {
+                if (contents[index] == '\x1b' && index + 1 < contents.size() && contents[index + 1] == '[')
+                {
+                    index += 2;
+                    while (index < contents.size() && (contents[index] < '@' || contents[index] > '~'))
+                        index++;
+                    if (index < contents.size())
+                        index++;
+                }
+                else
+                {
+                    length++;
+                    index++;
+                }
+            }
+            return length;
+        }
+
         void AppendClearedLine(std::string &frame, std::string_view contents, std::size_t width, bool newline)
         {
             // 追加不超过width列的显示内容,再用ESC[K清除这一行余下的旧内容
             // 需要换行时同时输出回车和换行,因为raw模式关闭了终端的自动输出转换
             // 你在生成帧的时候生成每一行都应该调用这个函数
-            frame.append(contents.substr(0, width));
-            frame += "\x1b[K";
+            std::string_view shown = contents.substr(0, width);
+            frame.append(shown);
+            if (DisplayLength(shown) < width)
+                frame += "\x1b[K";
             if (newline)
             {
                 frame += "\r\n";
