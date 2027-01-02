@@ -167,6 +167,16 @@ namespace sjtu
             {
                 undocount = *editoraction_.count_;
             }
+            if (undo_position_ == 1)
+            {
+                message_ = "No enough changes,undo:0 steps";
+                message_ += "  " + undo_list[0].GetUndoTime(undo_list[0].GetTimeTag());
+                Position cursor = window_.GetCursor();
+                window_.SetCurswant(buffer_.GetLineAt(cursor.row_), cursor.column_);
+                normal_parser_.Reset();
+                editoraction_ = {};
+                return;
+            }
             if (undo_position_ - 1 < undocount)
             {
                 message_ = "No enough changes,undo:" + std::to_string(undo_position_ - 1) + " steps";

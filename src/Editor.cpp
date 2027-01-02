@@ -354,9 +354,13 @@ namespace sjtu
                 Need_Arguments_ = true; // 我们需要参数，所以这次处理不掉
                 return;
             case ActionKind::Shift:
-                window_.ApplyShift(buffer_, *editoraction_.motion_, count);
+            {
+                bool changed = window_.ApplyShift(buffer_, *editoraction_.motion_, count);
+                if (changed)
+                    DealUndoList(now_cursor);
                 Largely_Reset();
                 return;
+            }
             case ActionKind::MergeLine: // 处理J
             {
                 size_t first_row = window_.GetCursor().row_;

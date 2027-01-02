@@ -34,7 +34,7 @@ namespace sjtu
 
         void ApplyJumpto(const Buffer &buffer, Motion motion, ActionType type, size_t count);
 
-        void ApplyShift(Buffer &buffer, Motion motion, size_t count);
+        bool ApplyShift(Buffer &buffer, Motion motion, size_t count);
         void ApplyReplace(Buffer &buffer,char c,Position start_pos,Position end_pos);//[start,end)
         
 

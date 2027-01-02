@@ -435,15 +435,25 @@ namespace sjtu
         }
     }
 
-    void Window::ApplyShift(Buffer &buffer, Motion motion, size_t count)
+    bool Window::ApplyShift(Buffer &buffer, Motion motion, size_t count)
     {
+        bool changed = false;
         while (cursor_.column_ < buffer.GetLineAt(cursor_.row_).size() && count > 0)
         {
-            buffer.ReplaceCharacter(cursor_.row_, cursor_.column_, Assist::ShiftLetterCase(buffer.GetLineAt(cursor_.row_)[cursor_.column_]));
+            char original = buffer.GetLineAt(cursor_.row_)[cursor_.column_];
+            char flipped = Assist::ShiftLetterCase(original);
+            if (flipped != original)
+            {
+                buffer.ReplaceCharacter(cursor_.row_, cursor_.column_, flipped);
+                changed = true;
+            }
             count--;
             cursor_.column_++;
         }
         SetCursor(buffer, cursor_, false);
+        if (!buffer.GetLineAt(cursor_.row_).empty())
+            SetCurswant(buffer.GetLineAt(cursor_.row_), cursor_.column_);
+        return changed;
     }
 
     void Window::ApplyReplace(Buffer &buffer, char c, Position start_pos, Position end_pos)
