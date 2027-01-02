@@ -29,6 +29,7 @@ namespace sjtu
         size_t reg1_ptr{0};
         void set_reg_kind(RegKind kind);
         void paste_outo_buffer(Buffer &buffer,Window &window,Position start_pos,size_t count) const;
+        void PlaceLinewiseCursor(Buffer &buffer,Window &window,size_t row);
     public:
         
         void Execute_paste(Buffer &buffer,Window &window,EditorAction editoraction);

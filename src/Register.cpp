@@ -245,6 +245,18 @@ namespace sjtu
         return false;
     }
 
+    void Register::PlaceLinewiseCursor(Buffer &buffer, Window &window, size_t row)
+    {
+        const std::string &line = buffer.GetLineAt(row);
+        size_t column = 0;
+        while (column < line.size() && (line[column] == ' ' || line[column] == '\t'))
+            column++;
+        if (column == line.size() && !line.empty())
+            column = line.size() - 1;
+        window.SetCursor(buffer, {row, column}, false);
+        window.SetCurswant(line, column);
+    }
+
     void Register::Execute_paste(Buffer &buffer, Window &window, EditorAction editoraction)
     {
         size_t count = {1};
@@ -259,16 +271,19 @@ namespace sjtu
         }
         if (reg_kind == RegKind::lineReg)
         {
+            if (reg2_.empty())
+                return;
             if (editoraction.motion_ == Motion::Left)
             {
+                size_t first_row = window.GetCursor().row_;
                 paste_outo_buffer(buffer, window, window.GetCursor(), count);
-                window.ApplyMotion(buffer, Motion::Goto_Front, 1);
+                PlaceLinewiseCursor(buffer, window, first_row);
             }
             else if (editoraction.motion_ == Motion::Right)
             {
-                paste_outo_buffer(buffer, window, {window.GetCursor().row_ + 1, window.GetCursor().column_}, count);
-                window.SetCursor(buffer, {window.GetCursor().row_ + 1, window.GetCursor().column_}, false);
-                window.ApplyMotion(buffer, Motion::Goto_Front, 1);
+                size_t first_row = window.GetCursor().row_ + 1;
+                paste_outo_buffer(buffer, window, {first_row, window.GetCursor().column_}, count);
+                PlaceLinewiseCursor(buffer, window, first_row);
             }
         }
         window.SetCursor(buffer, window.GetCursor(), false);
