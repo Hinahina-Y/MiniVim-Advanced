@@ -343,9 +343,16 @@ namespace sjtu
                     }
                     window_.SetCursor(buffer_, window_.GetCursor(), editoraction_.into_mode_ == Mode::Insert);
                     window_.EnsureCursorVisible(buffer_);
-                    DealUndoList(restore_pos);
                     if (editoraction_.into_mode_ == Mode::Insert) // change
+                    {
                         EnterInsert(window_.GetCursor());
+                        insert_restore_pos_ = restore_pos;
+                        insert_restore_custom_ = true;
+                    }
+                    else
+                    {
+                        DealUndoList(restore_pos);
+                    }
                     Largely_Reset();
                 }
                 return;
@@ -365,7 +372,7 @@ namespace sjtu
                     window_.ApplyIndent(buffer_, *editoraction_.motion_, *editoraction_.type_, editoraction_.kind_ == ActionKind::Indent, count);
                     window_.SetCursor(buffer_, window_.GetCursor(), false);
                     window_.EnsureCursorVisible(buffer_);
-                    DealUndoList(now_cursor);
+                    DealUndoList({window_.GetCursor().row_, 0});
                     Largely_Reset();
                 }
                 return;
@@ -484,6 +491,11 @@ namespace sjtu
                     }
                 }
                 EnterInsert(window_.GetCursor());
+                if (editoraction_.motion_ == Motion::Up)
+                {
+                    insert_restore_pos_ = now_cursor;
+                    insert_restore_custom_ = true;
+                }
                 return;
             case ActionKind::InsertAfter:
                 // 从当前Char之后进入InsertMode
@@ -509,6 +521,11 @@ namespace sjtu
                 }
                 window_.SetCursor(buffer_, window_.GetCursor(), true);
                 EnterInsert(window_.GetCursor());
+                if (editoraction_.motion_ == Motion::Down)
+                {
+                    insert_restore_pos_ = now_cursor;
+                    insert_restore_custom_ = true;
+                }
                 return;
             case ActionKind::EnterCommandLine:
                 // 进入Command Mode
@@ -622,15 +639,17 @@ namespace sjtu
                 Largely_Reset();
                 return;
             }
+            Position restore_pos = now_cursor;
             if (mode_ == Mode::Visual)
             {
                 const Position &anchor_pos = window_.GetAnchor();
                 if (anchor_pos == cursor_pos)
                     return;
-                else if (anchor_pos < cursor_pos)
-                    window_.ApplyReplace(buffer_, key.value_, anchor_pos, cursor_pos);
+                restore_pos = anchor_pos < cursor_pos ? anchor_pos : cursor_pos;
+                if (anchor_pos < cursor_pos)
+                    window_.ApplyReplace(buffer_, key.value_, anchor_pos, {cursor_pos.row_, cursor_pos.column_ + 1});
                 else
-                    window_.ApplyReplace(buffer_, key.value_, {cursor_pos.row_, cursor_pos.column_ + 1}, {anchor_pos.row_, anchor_pos.column_ + 1});
+                    window_.ApplyReplace(buffer_, key.value_, cursor_pos, {anchor_pos.row_, anchor_pos.column_ + 1});
             }
             else if (mode_ == Mode::Visual_Line)
             {
@@ -638,13 +657,14 @@ namespace sjtu
                 size_t row_a = cursor_pos.row_, row_b = anchor_pos.row_;
                 if (row_a > row_b)
                     std::swap(row_a, row_b);
+                restore_pos = {row_a, 0};
                 window_.ApplyReplace(buffer_, key.value_, {row_a, 0}, {row_b, buffer_.GetLineAt(row_b).size()});
             }
             window_.EnsureCursorVisible(buffer_);
             Need_Arguments_ = false;
             mode_ = Mode::Normal;
             Largely_Reset();
-            DealUndoList(now_cursor);
+            DealUndoList(restore_pos);
             return;
         }
         case ActionKind::Mark:
@@ -847,6 +867,7 @@ namespace sjtu
         mode_ = Mode::Insert;
         last_cursor_ = window_.GetCursor();
         insert_effective_ = false;
+        insert_restore_custom_ = false;
         return;
     }
 
@@ -884,11 +905,13 @@ namespace sjtu
         Insert_Keys_.clear();
         window_.ApplyMotion(buffer_, Motion::Left, 1);
         window_.SetCursor(buffer_, window_.GetCursor(), false);
+        Position restore_pos = insert_restore_custom_ ? insert_restore_pos_ : last_cursor_;
         if (insert_effective_)
-            DealUndoList(last_cursor_, true);
+            DealUndoList(restore_pos, true);
         else
-            DealUndoList(last_cursor_);
+            DealUndoList(restore_pos);
         insert_effective_ = false;
+        insert_restore_custom_ = false;
         mode_ = Mode::Normal;
         Largely_Reset();
         return;
@@ -1092,6 +1115,11 @@ namespace sjtu
         bool Modified = false;
         Position now_cursor = window_.GetCursor();
         const Position cursor_pos{window_.GetCursor()}, anchor_pos{window_.GetAnchor()};
+        Position selection_start;
+        if (mode_ == Mode::Visual)
+            selection_start = anchor_pos < cursor_pos ? anchor_pos : cursor_pos;
+        else
+            selection_start = {std::min(anchor_pos.row_, cursor_pos.row_), 0};
         if (editoraction_.count_.has_value())
             count = *editoraction_.count_;
 
@@ -1145,14 +1173,14 @@ namespace sjtu
                 {
                     if (anchor_pos < cursor_pos)
                     {
-                        register_[editoraction_.argument_name_].Copy_into_Reg(buffer_, anchor_pos, cursor_pos);
-                        buffer_.EraseCharacters(anchor_pos.row_, anchor_pos.column_, cursor_pos.row_, cursor_pos.column_);
+                        register_[editoraction_.argument_name_].Copy_into_Reg(buffer_, anchor_pos, {cursor_pos.row_, cursor_pos.column_ + 1});
+                        buffer_.EraseCharacters(anchor_pos.row_, anchor_pos.column_, cursor_pos.row_, cursor_pos.column_ + 1);
                         window_.SetCursor(buffer_, anchor_pos, true);
                     }
                     else
                     {
-                        register_[editoraction_.argument_name_].Copy_into_Reg(buffer_, {cursor_pos.row_, cursor_pos.column_ + 1}, {anchor_pos.row_, anchor_pos.column_ + 1});
-                        buffer_.EraseCharacters(cursor_pos.row_, cursor_pos.column_ + 1, anchor_pos.row_, anchor_pos.column_ + 1);
+                        register_[editoraction_.argument_name_].Copy_into_Reg(buffer_, cursor_pos, {anchor_pos.row_, anchor_pos.column_ + 1});
+                        buffer_.EraseCharacters(cursor_pos.row_, cursor_pos.column_, anchor_pos.row_, anchor_pos.column_ + 1);
                         window_.SetCursor(buffer_, cursor_pos, true);
                     }
                 }
@@ -1179,10 +1207,17 @@ namespace sjtu
                 }
                 window_.SetCursor(buffer_, window_.GetCursor(), editoraction_.into_mode_ == Mode::Insert);
                 window_.EnsureCursorVisible(buffer_);
-                DealUndoList(now_cursor);
                 mode_ = Mode::Normal;
                 if (editoraction_.into_mode_ == Mode::Insert) // change
+                {
                     EnterInsert(window_.GetCursor());
+                    insert_restore_pos_ = selection_start;
+                    insert_restore_custom_ = true;
+                }
+                else
+                {
+                    DealUndoList(selection_start);
+                }
                 Largely_Reset();
                 return;
             case ActionKind::Jump_To: // 确定3个参数 1.往什么方向跳跃 2.跳多少(缺省为1) 3.跳跃规则
@@ -1201,7 +1236,7 @@ namespace sjtu
                 window_.ApplyIndentRange(buffer_, first_row, last_row, editoraction_.kind_ == ActionKind::Indent);
                 window_.SetCursor(buffer_, window_.GetCursor(), false);
                 window_.EnsureCursorVisible(buffer_);
-                DealUndoList(now_cursor);
+                DealUndoList({first_row, 0});
                 mode_ = Mode::Normal;
                 Largely_Reset();
                 return;
@@ -1210,9 +1245,9 @@ namespace sjtu
                 if (mode_ == Mode::Visual && window_.GetCursor() != window_.GetAnchor())
                 {
                     if (anchor_pos < cursor_pos)
-                        register_[editoraction_.argument_name_].Copy_into_Reg(buffer_, anchor_pos, cursor_pos);
+                        register_[editoraction_.argument_name_].Copy_into_Reg(buffer_, anchor_pos, {cursor_pos.row_, cursor_pos.column_ + 1});
                     else
-                        register_[editoraction_.argument_name_].Copy_into_Reg(buffer_, {cursor_pos.row_, cursor_pos.column_ + 1}, {anchor_pos.row_, anchor_pos.column_ + 1});
+                        register_[editoraction_.argument_name_].Copy_into_Reg(buffer_, cursor_pos, {anchor_pos.row_, anchor_pos.column_ + 1});
                 }
                 else if (mode_ == Mode::Visual_Line)
                 {
@@ -1230,7 +1265,7 @@ namespace sjtu
                     {
                         register_[editoraction_.argument_name_].Execute_paste(buffer_, window_, editoraction_);
                         window_.EnsureCursorVisible(buffer_);
-                        DealUndoList(now_cursor);
+                        DealUndoList(selection_start);
                     }
                     else
                     {
@@ -1277,7 +1312,7 @@ namespace sjtu
                         {
                             for (size_t column = 0; column < buffer_.GetLineAt(row).size(); column++)
                             {
-                                if ((Position){row, column} < anchor_pos || cursor_pos <= (Position){row, column})
+                                if ((Position){row, column} < anchor_pos || cursor_pos < (Position){row, column})
                                     continue;
                                 buffer_.ReplaceCharacter(row, column, Assist::ShiftLetterCase(buffer_.GetLineAt(row)[column]));
                             }
@@ -1289,7 +1324,7 @@ namespace sjtu
                         {
                             for (size_t column = 0; column < buffer_.GetLineAt(row).size(); column++)
                             {
-                                if (anchor_pos < (Position){row, column} || (Position){row, column} <= cursor_pos)
+                                if (anchor_pos < (Position){row, column} || (Position){row, column} < cursor_pos)
                                     continue;
                                 buffer_.ReplaceCharacter(row, column, Assist::ShiftLetterCase(buffer_.GetLineAt(row)[column]));
                             }
@@ -1308,7 +1343,7 @@ namespace sjtu
                 }
                 window_.SetCursor(buffer_, window_.GetCursor(), false);
                 window_.EnsureCursorVisible(buffer_);
-                DealUndoList(now_cursor);
+                DealUndoList(selection_start);
                 mode_ = Mode::Normal;
                 Largely_Reset();
                 return;
@@ -1340,7 +1375,7 @@ namespace sjtu
                 }
                 Largely_Reset();
                 if (Modified)
-                    DealUndoList(now_cursor);
+                    DealUndoList(selection_start);
                 mode_ = Mode::Normal;
                 return;
             case ActionKind::InsertBefore:
@@ -1362,6 +1397,11 @@ namespace sjtu
                     }
                 }
                 EnterInsert(window_.GetCursor());
+                if (editoraction_.motion_ == Motion::Up)
+                {
+                    insert_restore_pos_ = now_cursor;
+                    insert_restore_custom_ = true;
+                }
                 return;
             case ActionKind::InsertAfter:
                 // 从当前Char之后进入InsertMode
@@ -1387,6 +1427,11 @@ namespace sjtu
                 }
                 window_.SetCursor(buffer_, window_.GetCursor(), true);
                 EnterInsert(window_.GetCursor());
+                if (editoraction_.motion_ == Motion::Down)
+                {
+                    insert_restore_pos_ = now_cursor;
+                    insert_restore_custom_ = true;
+                }
                 return;
             case ActionKind::EnterCommandLine:
                 // 进入Command Mode

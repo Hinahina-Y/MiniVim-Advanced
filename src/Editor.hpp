@@ -91,6 +91,8 @@ namespace sjtu
 
         std::vector<KeyEvent> Insert_Keys_;//记录所有输入的字符,用于处理count+i
         bool insert_effective_{false}; // 本次插入会话是否真正改过文本
+        Position insert_restore_pos_{0, 0}; // 本次 insert session 的撤销恢复位置
+        bool insert_restore_custom_{false};
 
         //以下是寄存器内容，用于复制黏贴
         std::map<char,Register> register_;
