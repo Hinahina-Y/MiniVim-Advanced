@@ -53,6 +53,15 @@ inline size_t BufferColumnToRenderColumn(std::string_view line, size_t buffer_co
     return column;
 }
 
+inline size_t CursorRenderColumn(std::string_view line, size_t buffer_column) {
+    // 光标停在 Tab 字符上时显示在 Tab 占据的最后一列;
+    // 光标位于行尾插入位置(不指向具体字符)时显示在整行展开后的末尾.
+    if (buffer_column < line.size() && line[buffer_column] == '	') {
+        return BufferColumnToRenderColumn(line, buffer_column + 1) - 1;
+    }
+    return BufferColumnToRenderColumn(line, buffer_column);
+}
+
 } 
 
 #endif // MINIVIM_TEXT_LAYOUT_HPP

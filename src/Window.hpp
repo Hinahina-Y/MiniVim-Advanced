@@ -42,6 +42,7 @@ namespace sjtu
         Position String_searching(const Buffer &buffer, Motion motion, std::string search_string);
 
         void EnsureCursorVisible(const Buffer &buffer);
+        void SmartScrollAfterMotion(const Buffer &buffer, size_t old_top);
         void AdjustViewport(const Buffer &buffer, Motion motion, ActionType type, size_t count, bool Has_Count);
 
         void ApplyDelete(Buffer &buffer, Motion motion, std::optional<ActionType> type, size_t count, bool Is_Change);
@@ -57,6 +58,8 @@ namespace sjtu
 
         // allow_line_end为true时允许停在最后一个字符之后,供插入模式使用
         void SetCursor(const Buffer &buffer, Position position, bool allow_line_end);
+        // 跳转式设置光标：光标移出视口且需要滚动超过半屏时居中目标行
+        void SetCursorSmart(const Buffer &buffer, Position position, bool allow_line_end);
         void SetAnchor(Position position);
         void SetCurswant(const std::string& line,size_t buffer_column);
         const Position &GetCursor() const;

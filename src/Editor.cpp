@@ -92,6 +92,7 @@ namespace sjtu
         for (size_t row = 0; row < buffer_.GetLineCount(); row++)
             pre_edit_lines_.push_back(buffer_.GetLineAt(row));
         has_pre_edit_capture_ = true;
+        line_snapshot_override_ = false;
     }
 
     bool Editor::Processmacro()
@@ -285,7 +286,7 @@ namespace sjtu
                 case ActionType::Match:
                     Position match_pos = window_.Parenthesis_Matching(buffer_);
                     if (match_pos.row_ < buffer_.GetLineCount())
-                        window_.SetCursor(buffer_, match_pos, false);
+                        window_.SetCursorSmart(buffer_, match_pos, false);
                     else
                         message_ = "Error:Patterns could not be found";
                     break;
@@ -523,6 +524,10 @@ namespace sjtu
                 {
                     insert_restore_pos_ = now_cursor;
                     insert_restore_custom_ = true;
+                    line_snapshot_override_ = true;
+                    line_snapshot_override_row_ = now_cursor.row_;
+                    line_snapshot_override_content_.clear();
+                    line_snapshot_override_column_ = 0;
                 }
                 return;
             case ActionKind::InsertAfter:
@@ -553,6 +558,10 @@ namespace sjtu
                 {
                     insert_restore_pos_ = now_cursor;
                     insert_restore_custom_ = true;
+                    line_snapshot_override_ = true;
+                    line_snapshot_override_row_ = now_cursor.row_ + 1;
+                    line_snapshot_override_content_.clear();
+                    line_snapshot_override_column_ = 0;
                 }
                 return;
             case ActionKind::EnterCommandLine:
@@ -720,7 +729,7 @@ namespace sjtu
                 switch (*editoraction_.type_)
                 {
                 case ActionType::To:
-                    window_.SetCursor(buffer_, buffer_.mark_.GetMarkPosition(key.value_), false);
+                    window_.SetCursorSmart(buffer_, buffer_.mark_.GetMarkPosition(key.value_), false);
                     break;
                 }
             }

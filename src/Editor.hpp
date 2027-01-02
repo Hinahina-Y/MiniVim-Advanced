@@ -97,6 +97,10 @@ namespace sjtu
         // U 修改前的文本捕获；实际行快照存放在 Buffer 中
         std::vector<std::string> pre_edit_lines_;
         bool has_pre_edit_capture_{false};
+        bool line_snapshot_override_{false};
+        size_t line_snapshot_override_row_{0};
+        std::string line_snapshot_override_content_{};
+        size_t line_snapshot_override_column_{0};
         void CapturePreEditBuffer();
         void UpdateLineSnapshotOnEdit(const Position &restore_pos);
 

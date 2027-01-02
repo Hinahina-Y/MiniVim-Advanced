@@ -89,39 +89,49 @@ namespace sjtu
         // Visual Mode 字符高亮
         const Position &cursor_pos{window.GetCursor()}, anchor_pos{window.GetAnchor()};
         std::string Line_Highlight_tag = "";
+        auto AddVisualRange = [&](size_t row, size_t begin_buffer_column, size_t end_buffer_column_exclusive)
+        {
+            if (row >= buffer.GetLineCount())
+                return;
+            const std::string &visual_line = buffer.GetLineAt(row);
+            size_t begin_render_column = BufferColumnToRenderColumn(visual_line, std::min(begin_buffer_column, visual_line.size()));
+            size_t end_render_column;
+            if (end_buffer_column_exclusive > visual_line.size())
+                end_render_column = BufferColumnToRenderColumn(visual_line, visual_line.size()) + 1;
+            else
+                end_render_column = BufferColumnToRenderColumn(visual_line, std::min(end_buffer_column_exclusive, visual_line.size()));
+            for (size_t column = begin_render_column; column < end_render_column; column++)
+                Highlight.push_back({"\x1b[30;47m", {row, column}});
+        };
         if (state.mode_ == Mode::Visual)
         {
             if (anchor_pos < cursor_pos)
             {
                 if (anchor_pos.row_ == cursor_pos.row_)
                 {
-                    for (size_t column = std::max(anchor_pos.column_, viewport.left_); column < std::min(cursor_pos.column_, viewport.left_ + viewport.columns_); column++)
-                    {
-                        Highlight.push_back({"\x1b[30;47m", {anchor_pos.row_, column}});
-                    }
+                    AddVisualRange(cursor_pos.row_, anchor_pos.column_, cursor_pos.column_ + 1);
                 }
                 else
                 {
-                    if (anchor_pos.row_ >= viewport.top_)
-                        for (size_t column = std::max(anchor_pos.column_, viewport.left_); column < std::min(buffer.GetLineAt(anchor_pos.row_).size()+1, viewport.left_ + viewport.columns_); column++)
-                            Highlight.push_back({"\x1b[30;47m", {anchor_pos.row_, column}});
-                    for (size_t column = std::max((size_t)0, viewport.left_); column < std::min(cursor_pos.column_, viewport.left_ + viewport.columns_); column++)
-                        Highlight.push_back({"\x1b[30;47m", {cursor_pos.row_, column}});
+                    AddVisualRange(anchor_pos.row_, anchor_pos.column_, buffer.GetLineAt(anchor_pos.row_).size() + 1);
+                    AddVisualRange(cursor_pos.row_, 0, cursor_pos.column_ + 1);
                 }
             }
             else if (cursor_pos < anchor_pos)
             {
                 if (anchor_pos.row_ == cursor_pos.row_)
-                    for (size_t column = std::max(cursor_pos.column_ + 1, viewport.left_); column < std::min(anchor_pos.column_ + 1, viewport.left_ + viewport.columns_); column++)
-                        Highlight.push_back({"\x1b[30;47m", {anchor_pos.row_, column}});
+                {
+                    AddVisualRange(cursor_pos.row_, cursor_pos.column_, anchor_pos.column_ + 1);
+                }
                 else
                 {
-                    for (size_t column = std::max(cursor_pos.column_ + 1, viewport.left_); column < std::min(buffer.GetLineAt(cursor_pos.row_).size()+1, viewport.left_ + viewport.columns_); column++)
-                        Highlight.push_back({"\x1b[30;47m", {cursor_pos.row_, column}});
-                    if (anchor_pos.row_ < viewport.top_ + viewport.rows_)
-                        for (size_t column = std::max((size_t)0, viewport.left_); column < std::min(anchor_pos.column_ + 1, viewport.left_ + viewport.columns_); column++)
-                            Highlight.push_back({"\x1b[30;47m", {anchor_pos.row_, column}});
+                    AddVisualRange(cursor_pos.row_, cursor_pos.column_, buffer.GetLineAt(cursor_pos.row_).size() + 1);
+                    AddVisualRange(anchor_pos.row_, 0, anchor_pos.column_ + 1);
                 }
+            }
+            else
+            {
+                AddVisualRange(cursor_pos.row_, cursor_pos.column_, cursor_pos.column_ + 1);
             }
         }
 
@@ -225,7 +235,7 @@ namespace sjtu
         else
         {
             cursor_row = cursor_pos.row_ - viewport.top_;
-            cursor_column = BufferColumnToRenderColumn(buffer.GetLineAt(cursor_pos.row_), cursor_pos.column_) - viewport.left_;
+            cursor_column = CursorRenderColumn(buffer.GetLineAt(cursor_pos.row_), cursor_pos.column_) - viewport.left_;
             show_cursor_pos = std::to_string(cursor_pos.row_ + 1) + "," + std::to_string(cursor_column + viewport.left_ + 1) + "  "; // 进行展示光标位置
         }
 

@@ -215,6 +215,7 @@ namespace sjtu
             count = 1;
         if (MotionFailed(buffer, motion, count))
             return false;
+        size_t old_top = viewport_.top_;
         switch (motion)
         {
         case Motion::Left:
@@ -288,7 +289,7 @@ namespace sjtu
             if (column == line.size() && !line.empty())
                 column = line.size() - 1;
             cursor_.column_ = column;
-            desired_column_ = BufferColumnToRenderColumn(line, column);
+            desired_column_ = CursorRenderColumn(line, column);
             break;
         }
         case Motion::Left_allow_crossline:
@@ -336,6 +337,7 @@ namespace sjtu
         }
 
         EnsureCursorVisible(buffer);
+        SmartScrollAfterMotion(buffer, old_top);
         return true;
     }
 
@@ -408,6 +410,7 @@ namespace sjtu
     {
         if (count == 0)
             count = 1;
+        size_t old_top = viewport_.top_;
         switch (type)
         {
         case ActionType::Ordinary:
@@ -433,6 +436,7 @@ namespace sjtu
             }
             break;
         }
+        SmartScrollAfterMotion(buffer, old_top);
     }
 
     bool Window::ApplyShift(Buffer &buffer, Motion motion, size_t count)
@@ -504,7 +508,7 @@ namespace sjtu
         if (column == line.size() && !line.empty())
             column = line.size() - 1;
         SetCursor(buffer, {row, column}, false);
-        desired_column_ = BufferColumnToRenderColumn(line, column);
+        desired_column_ = CursorRenderColumn(line, column);
     }
 
     void Window::DeleteLineRange(Buffer &buffer, size_t first_row, size_t end_row, bool Is_Change)
@@ -731,7 +735,7 @@ namespace sjtu
                 column = line.size() - 1;
         }
         SetCursor(buffer, {first_row, column}, false);
-        desired_column_ = BufferColumnToRenderColumn(line, column);
+        desired_column_ = CursorRenderColumn(line, column);
     }
 
     void Window::ApplyIndent(Buffer &buffer, Motion motion, std::optional<ActionType> type, bool Is_Indent, size_t count) // 处理缩进> <
@@ -866,8 +870,10 @@ namespace sjtu
         std::vector<Position> matches = CollectSearchMatches(buffer, search_string);
         if (matches.empty())
             throw std::runtime_error("Error:Patterns could not be found!");
+        size_t old_top = viewport_.top_;
         Position find_pos = SelectSearchMatch(matches, cursor_, motion, count);
         SetCursor(buffer, find_pos, false);
+        SmartScrollAfterMotion(buffer, old_top);
         SetCurswant(buffer.GetLineAt(find_pos.row_), find_pos.column_);
     }
 
@@ -883,7 +889,7 @@ namespace sjtu
         {
             viewport_.top_ = cursor_.row_ - viewport_.rows_ + 1;
         }
-        size_t displayed_column = BufferColumnToRenderColumn(buffer.GetLineAt(cursor_.row_), cursor_.column_);
+        size_t displayed_column = CursorRenderColumn(buffer.GetLineAt(cursor_.row_), cursor_.column_);
         if (displayed_column < viewport_.left_)
         {
             viewport_.left_ = displayed_column;
@@ -891,6 +897,46 @@ namespace sjtu
         else if (displayed_column >= viewport_.left_ + viewport_.columns_)
         {
             viewport_.left_ = displayed_column - viewport_.columns_ + 1;
+        }
+    }
+
+    void Window::SmartScrollAfterMotion(const Buffer &buffer, size_t old_top)
+    {
+        // Vim 式滚动：光标被移出视口时，若需要的最小滚动距离超过半屏，
+        // 则把目标行放到视口中间；否则只滚动最小距离。
+        if (cursor_.row_ < old_top)
+        {
+            size_t min_top = cursor_.row_;
+            size_t distance = old_top - min_top;
+            size_t threshold = (viewport_.rows_ + 1) / 2;
+            if (distance > threshold)
+            {
+                size_t center = (viewport_.rows_ - 1) / 2;
+                size_t centered_top = cursor_.row_ > center ? cursor_.row_ - center : 0;
+                size_t max_top = buffer.GetLineCount() > viewport_.rows_ ? buffer.GetLineCount() - viewport_.rows_ : 0;
+                viewport_.top_ = std::min(centered_top, max_top);
+            }
+            else
+            {
+                viewport_.top_ = min_top;
+            }
+        }
+        else if (cursor_.row_ >= old_top + viewport_.rows_)
+        {
+            size_t min_top = cursor_.row_ - viewport_.rows_ + 1;
+            size_t distance = min_top - old_top;
+            size_t threshold = (viewport_.rows_ + 1) / 2;
+            if (distance > threshold)
+            {
+                size_t center = (viewport_.rows_ - 1) / 2;
+                size_t centered_top = cursor_.row_ > center ? cursor_.row_ - center : 0;
+                size_t max_top = buffer.GetLineCount() > viewport_.rows_ ? buffer.GetLineCount() - viewport_.rows_ : 0;
+                viewport_.top_ = std::min(centered_top, max_top);
+            }
+            else
+            {
+                viewport_.top_ = min_top;
+            }
         }
     }
 
@@ -1049,6 +1095,13 @@ namespace sjtu
         anchor_ = position;
     }
 
+    void Window::SetCursorSmart(const Buffer &buffer, Position position, bool allow_line_end)
+    {
+        size_t old_top = viewport_.top_;
+        SetCursor(buffer, position, allow_line_end);
+        SmartScrollAfterMotion(buffer, old_top);
+    }
+
     void Window::SetCursor(const Buffer &buffer, Position position, bool allow_line_end)
     {
         // 1. 先限制行号,再根据该行长度和allow_line_end限制列号
@@ -1073,7 +1126,7 @@ namespace sjtu
 
     void Window::SetCurswant(const std::string& line,size_t buffer_column)
     {
-        desired_column_=BufferColumnToRenderColumn(line,buffer_column);
+        desired_column_=CursorRenderColumn(line,buffer_column);
     }
 
     void Window::MoveLeft(const Buffer &buffer, std::size_t count)
@@ -1129,7 +1182,7 @@ namespace sjtu
         size_t Row_Length = line_new.size();
         if (desired_column_ == 0)
         {
-            desired_column_ = BufferColumnToRenderColumn(line_old, cursor_.column_);
+            desired_column_ = CursorRenderColumn(line_old, cursor_.column_);
         }
         cursor_.column_ = std::min(RenderColumnToBufferColumn(line_new, desired_column_), Row_Length);
         return;
@@ -1152,7 +1205,7 @@ namespace sjtu
         size_t Row_Length = line_new.size();
         if (desired_column_ == 0)
         {
-            desired_column_ = BufferColumnToRenderColumn(line_old, cursor_.column_);
+            desired_column_ = CursorRenderColumn(line_old, cursor_.column_);
         }
         cursor_.column_ = std::min(RenderColumnToBufferColumn(line_new, desired_column_), Row_Length);
         return;

@@ -88,16 +88,21 @@ namespace sjtu
         if (!has_pre_edit_capture_)
             return;
         auto &snapshot = buffer_.GetLineSnapshot();
-        if (!snapshot.valid || snapshot.row_ != restore_pos.row_)
+        size_t target_row = line_snapshot_override_ ? line_snapshot_override_row_ : restore_pos.row_;
+        std::string target_content;
+        if (line_snapshot_override_)
+            target_content = line_snapshot_override_content_;
+        else if (restore_pos.row_ < pre_edit_lines_.size())
+            target_content = pre_edit_lines_[restore_pos.row_];
+        size_t target_column = line_snapshot_override_ ? line_snapshot_override_column_ : restore_pos.column_;
+        if (!snapshot.valid || snapshot.row_ != target_row)
         {
             snapshot.valid = true;
-            snapshot.row_ = restore_pos.row_;
-            if (restore_pos.row_ < pre_edit_lines_.size())
-                snapshot.content_ = pre_edit_lines_[restore_pos.row_];
-            else
-                snapshot.content_.clear();
-            snapshot.column_ = restore_pos.column_;
+            snapshot.row_ = target_row;
+            snapshot.content_ = target_content;
+            snapshot.column_ = target_column;
         }
+        line_snapshot_override_ = false;
     }
 
     void Editor::DealUndoList(Position pos, bool force)
@@ -147,6 +152,7 @@ namespace sjtu
             if (!command_changed && !force)
             {
                 has_pre_edit_capture_ = false;
+                line_snapshot_override_ = false;
                 return;
             }
             if (has_pre_edit_capture_)
@@ -162,11 +168,13 @@ namespace sjtu
         if (no_modified && !force)
         {
             has_pre_edit_capture_ = false;
+            line_snapshot_override_ = false;
             return;
         }
         if (has_pre_edit_capture_ && (command_changed || force))
             UpdateLineSnapshotOnEdit(pos);
         has_pre_edit_capture_ = false;
+        line_snapshot_override_ = false;
         UnDo_ReDo u_r;
         u_r.Get_Do_Information(buffer_, window_);
         u_r.SetRestorePosition(pos);
