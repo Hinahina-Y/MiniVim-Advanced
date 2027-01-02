@@ -89,6 +89,7 @@ namespace sjtu
         // Visual Mode 字符高亮
         const Position &cursor_pos{window.GetCursor()}, anchor_pos{window.GetAnchor()};
         std::string Line_Highlight_tag = "";
+        size_t cursor_cell_column = CursorRenderColumn(buffer.GetLineAt(cursor_pos.row_), cursor_pos.column_);
         auto AddVisualRange = [&](size_t row, size_t begin_buffer_column, size_t end_buffer_column_exclusive)
         {
             if (row >= buffer.GetLineCount())
@@ -101,7 +102,12 @@ namespace sjtu
             else
                 end_render_column = BufferColumnToRenderColumn(visual_line, std::min(end_buffer_column_exclusive, visual_line.size()));
             for (size_t column = begin_render_column; column < end_render_column; column++)
+            {
+                // Vim 的可视高亮不覆盖光标当前所在的屏幕格（Tab 上即其最后一格）
+                if (row == cursor_pos.row_ && column == cursor_cell_column)
+                    continue;
                 Highlight.push_back({"\x1b[30;47m", {row, column}});
+            }
         };
         if (state.mode_ == Mode::Visual)
         {
