@@ -13,6 +13,16 @@ namespace sjtu
     {
         pos_ = pos;
     }
+
+    void UnDo_ReDo::SetRestorePosition(Position pos)
+    {
+        restore_pos_ = pos;
+    }
+
+    const Position &UnDo_ReDo::GetRestorePosition() const
+    {
+        return restore_pos_;
+    }
     void UnDo_ReDo::Get_Do_Information(Buffer &buffer, Window &window)
     {
         size_t buffersize = buffer.GetLineCount();
@@ -62,12 +72,14 @@ namespace sjtu
         return ReturnString;
     }
 
-    void UnDo_ReDo::ApplyUndo(Buffer &buffer, Window &window)
+    void UnDo_ReDo::ApplyUndo(Buffer &buffer, Window &window, Position restore)
     {
         buffer.copyBuffer(Undo_lines_);
         buffer.mark_ = undo_mark_;
-        window.SetCursor(buffer, pos_, false);
+        window.SetCursor(buffer, restore, false);
         window.EnsureCursorVisible(buffer);
+        Position cursor = window.GetCursor();
+        window.SetCurswant(buffer.GetLineAt(cursor.row_), cursor.column_);
         Renew_Time();
     }
 
@@ -103,6 +115,7 @@ namespace sjtu
         }
         UnDo_ReDo u_r;
         u_r.Get_Do_Information(buffer_, window_);
+        u_r.SetRestorePosition(pos);
         if (undo_position_ < undo_list.size())
         {
             if (saved_node_.has_value() && *saved_node_ >= undo_position_)
@@ -123,10 +136,6 @@ namespace sjtu
                     --*saved_node_;
             }
         }
-        if (undo_list.size() > 1 && undo_position_ > 1)
-        {
-            undo_list[undo_position_ - 2].Renew_Position(pos);
-        }
     }
 
     void Editor::Handle_UndoAndRedo(bool ruletype)
@@ -139,6 +148,8 @@ namespace sjtu
             if (undo_position_ >= undo_list.size())
             {
                 message_ = "No Undo Happened!";
+                Position cursor = window_.GetCursor();
+                window_.SetCurswant(buffer_.GetLineAt(cursor.row_), cursor.column_);
                 return;
             }
             if (editoraction_.count_.has_value())
@@ -161,6 +172,8 @@ namespace sjtu
             if (undo_position_ == 0 || undo_list.size() == 0)
             {
                 message_ = "No Change Happened!";
+                Position cursor = window_.GetCursor();
+                window_.SetCurswant(buffer_.GetLineAt(cursor.row_), cursor.column_);
                 return;
             }
             if (editoraction_.count_.has_value())
@@ -189,8 +202,12 @@ namespace sjtu
             }
         }
         message_ += "  " + undo_list[undo_position_ - 1].GetUndoTime(undo_list[previous_position - 1].GetTimeTag());
-        undo_list[undo_position_ - 1].ApplyUndo(buffer_, window_);
-        window_.SetCursor(buffer_, window_.GetCursor(), false);
+        Position restore_pos;
+        if (ruletype)
+            restore_pos = undo_list[undo_position_ - 1].GetRestorePosition();
+        else
+            restore_pos = undo_list[undo_position_].GetRestorePosition();
+        undo_list[undo_position_ - 1].ApplyUndo(buffer_, window_, restore_pos);
         normal_parser_.Reset();
         editoraction_ = {};
     }
@@ -207,6 +224,6 @@ namespace sjtu
         window_.SetCursor(buffer_, window_.GetCursor(), false);
         normal_parser_.Reset();
         editoraction_ = {};
-        DealUndoList(window_.GetCursor());
+        DealUndoList(window_.GetCursor(), true);
     }
 }

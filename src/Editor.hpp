@@ -90,6 +90,7 @@ namespace sjtu
         std::optional<size_t> saved_node_{0}; // 当前内容对应的历史节点
 
         std::vector<KeyEvent> Insert_Keys_;//记录所有输入的字符,用于处理count+i
+        bool insert_effective_{false}; // 本次插入会话是否真正改过文本
 
         //以下是寄存器内容，用于复制黏贴
         std::map<char,Register> register_;

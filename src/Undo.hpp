@@ -17,16 +17,19 @@ namespace sjtu
     public:
         void Renew_Time();
         void Renew_Position(Position pos = {0, 0});
+        void SetRestorePosition(Position pos = {0, 0});
+        const Position &GetRestorePosition() const;
         void Get_Do_Information(Buffer &buffer, Window &window);
         const std::string &GetUndoLineAt(std::size_t row) const;
         const size_t GetUndoLineCount() const;
         const Position &GetUndoCursor() const;
-        void ApplyUndo(Buffer &buffer, Window &window);
+        void ApplyUndo(Buffer &buffer, Window &window, Position restore);
         std::time_t GetTimeTag();
         std::string GetUndoTime(std::time_t Previous_Timetag) const;
 
     private:
         Position pos_;
+        Position restore_pos_;
         std::vector<std::string> Undo_lines_;
         EditorAction ActionWay_;
         std::time_t Timetag_;

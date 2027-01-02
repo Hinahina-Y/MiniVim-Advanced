@@ -271,9 +271,60 @@ namespace sjtu
                         register_[editoraction_.argument_name_].addRegister(std::move(temporary_register));                                     // 先把要删除的元素拷入寄存器
                     window_.SetCursor(buffer_, now_cursor, false);                                                                              // 光标复位
                     window_.ApplyDelete(buffer_, *editoraction_.motion_, editoraction_.type_, count, editoraction_.into_mode_ == Mode::Insert); // 真正的删除操作
+                    Position after_delete = window_.GetCursor();
+                    Position restore_pos = now_cursor;
+                    bool linewise = false;
+                    if (*editoraction_.type_ == ActionType::Ordinary)
+                        linewise = (*editoraction_.motion_ == Motion::Go_Delete || *editoraction_.motion_ == Motion::Up || *editoraction_.motion_ == Motion::Down);
+                    else if (*editoraction_.type_ == ActionType::To || *editoraction_.type_ == ActionType::Max)
+                        linewise = true;
+                    if (linewise)
+                    {
+                        size_t first_row = now_cursor.row_;
+                        if (*editoraction_.type_ == ActionType::Ordinary)
+                        {
+                            if (*editoraction_.motion_ == Motion::Up)
+                                first_row = now_cursor.row_ >= count ? now_cursor.row_ - count : 0;
+                        }
+                        else if (*editoraction_.type_ == ActionType::To)
+                        {
+                            if (*editoraction_.motion_ == Motion::Goto_First_Noblank)
+                                first_row = std::min(now_cursor.row_, count > 0 ? count - 1 : 0);
+                            else if (*editoraction_.motion_ == Motion::Down)
+                            {
+                                size_t target = (buffer_.GetLineCount() / 100) * count +
+                                                ((buffer_.GetLineCount() % 100) * count + 99) / 100;
+                                if (target > 0)
+                                    target--;
+                                first_row = std::min(now_cursor.row_, target);
+                            }
+                        }
+                        if (editoraction_.into_mode_ == Mode::Insert)
+                            restore_pos = {first_row, 0};
+                        else if (first_row == now_cursor.row_)
+                            restore_pos = {first_row, now_cursor.column_};
+                        else
+                            restore_pos = {first_row, 0};
+                    }
+                    else
+                    {
+                        bool command_start = false;
+                        if (*editoraction_.type_ == ActionType::Ordinary)
+                        {
+                            if (*editoraction_.motion_ == Motion::Right || *editoraction_.motion_ == Motion::Goto_Back || *editoraction_.motion_ == Motion::Go_Delete)
+                                command_start = true;
+                        }
+                        else if (*editoraction_.type_ == ActionType::word || *editoraction_.type_ == ActionType::WORD)
+                        {
+                            if (*editoraction_.motion_ == Motion::Right || *editoraction_.motion_ == Motion::Down)
+                                command_start = true;
+                        }
+                        if (!command_start)
+                            restore_pos = after_delete;
+                    }
                     window_.SetCursor(buffer_, window_.GetCursor(), editoraction_.into_mode_ == Mode::Insert);
                     window_.EnsureCursorVisible(buffer_);
-                    DealUndoList(now_cursor);
+                    DealUndoList(restore_pos);
                     if (editoraction_.into_mode_ == Mode::Insert) // change
                         EnterInsert(window_.GetCursor());
                     Largely_Reset();
@@ -689,6 +740,7 @@ namespace sjtu
         case KeyCode::Enter:
             buffer_.SplitLine(cursor_position.row_, cursor_position.column_);
             window_.ApplyMotion(buffer_, Motion::Go_Down_Line, 1);
+            insert_effective_ = true;
             if (editoraction_.count_.has_value())
                 Insert_Keys_.push_back(key);
             // window_.SetCursor(buffer_, window_.GetCursor(), true);
@@ -700,12 +752,14 @@ namespace sjtu
                 {
                     window_.ApplyMotion(buffer_, Motion::Go_Up_Line, 1);
                     buffer_.JoinLine(window_.GetCursor().row_);
+                    insert_effective_ = true;
                 }
             }
             else
             {
                 buffer_.EraseCharacter(cursor_position.row_, cursor_position.column_);
                 window_.ApplyMotion(buffer_, Motion::Left, 1);
+                insert_effective_ = true;
             }
             // window_.SetCursor(buffer_, window_.GetCursor(), true);
             if (editoraction_.count_.has_value())
@@ -720,10 +774,12 @@ namespace sjtu
             if (cursor_position.column_ + 1 <= buffer_.GetLineAt(cursor_position.row_).size())
             {
                 buffer_.EraseCharacter(cursor_position.row_, cursor_position.column_ + 1);
+                insert_effective_ = true;
             }
             else if (cursor_position.column_ == buffer_.GetLineAt(cursor_position.row_).size() && cursor_position.row_ + 1 < buffer_.GetLineCount())
             {
                 buffer_.JoinLine(cursor_position.row_);
+                insert_effective_ = true;
             }
             if (editoraction_.count_.has_value())
                 Insert_Keys_.push_back(key);
@@ -731,6 +787,7 @@ namespace sjtu
         case KeyCode::Character:
             buffer_.InsertCharacter(cursor_position.row_, cursor_position.column_, key.value_);
             window_.ApplyMotion(buffer_, Motion::Right, 1);
+            insert_effective_ = true;
             if (editoraction_.count_.has_value())
                 Insert_Keys_.push_back(key);
             // window_.SetCursor(buffer_, window_.GetCursor(), true);
@@ -764,6 +821,7 @@ namespace sjtu
         window_.SetCursor(buffer_, window_.GetCursor(), true);
         mode_ = Mode::Insert;
         last_cursor_ = window_.GetCursor();
+        insert_effective_ = false;
         return;
     }
 
@@ -801,7 +859,11 @@ namespace sjtu
         Insert_Keys_.clear();
         window_.ApplyMotion(buffer_, Motion::Left, 1);
         window_.SetCursor(buffer_, window_.GetCursor(), false);
-        DealUndoList(last_cursor_);
+        if (insert_effective_)
+            DealUndoList(last_cursor_, true);
+        else
+            DealUndoList(last_cursor_);
+        insert_effective_ = false;
         mode_ = Mode::Normal;
         Largely_Reset();
         return;
