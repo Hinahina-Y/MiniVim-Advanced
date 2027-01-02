@@ -42,9 +42,10 @@ namespace sjtu
         void ProcessKey(KeyEvent key);
         bool Processmacro();
 
-        void DealUndoList(Position pos={0,0});//对UndoList处理，太长则删掉。pos用于更新撤回前的光标状态
+        void DealUndoList(Position pos={0,0}, bool force=false);//对UndoList处理，太长则删掉。pos用于更新撤回前的光标状态
         void Handle_UndoAndRedo(bool ruletype);//0撤回 1回退
         void Handle_LineUndo();
+        bool IsModified() const;
 
         // ProcessKey的下属函数之一,Editor对NormalMode下的Action的执行,这个action是从parser传进来的
         void Execute(const EditorAction &action);
@@ -86,6 +87,7 @@ namespace sjtu
 
         std::vector<UnDo_ReDo> undo_list; // 用于撤销
         size_t undo_position_{0};         // 记录现在撤销了几次
+        std::optional<size_t> saved_node_{0}; // 当前内容对应的历史节点
 
         std::vector<KeyEvent> Insert_Keys_;//记录所有输入的字符,用于处理count+i
 

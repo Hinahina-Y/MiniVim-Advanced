@@ -71,7 +71,7 @@ namespace sjtu
         Renew_Time();
     }
 
-    void Editor::DealUndoList(Position pos)
+    void Editor::DealUndoList(Position pos, bool force)
     {
         if(playing_name.has_value()&&playing_times>0)//宏操作整体视为一个操作
         {
@@ -97,7 +97,7 @@ namespace sjtu
                 }
             }
         }
-        if (no_modified)
+        if (no_modified && !force)
         {
             return;
         }
@@ -105,6 +105,8 @@ namespace sjtu
         u_r.Get_Do_Information(buffer_, window_);
         if (undo_position_ < undo_list.size())
         {
+            if (saved_node_.has_value() && *saved_node_ >= undo_position_)
+                saved_node_ = std::nullopt;
             undo_list.erase(undo_list.begin() + undo_position_, undo_list.end());
         }
         undo_list.push_back(u_r);
@@ -113,6 +115,13 @@ namespace sjtu
         {
             undo_list.erase(undo_list.begin());
             undo_position_--;
+            if (saved_node_.has_value())
+            {
+                if (*saved_node_ == 0)
+                    saved_node_ = std::nullopt;
+                else
+                    --*saved_node_;
+            }
         }
         if (undo_list.size() > 1 && undo_position_ > 1)
         {

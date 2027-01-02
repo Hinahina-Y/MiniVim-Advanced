@@ -358,35 +358,38 @@ namespace sjtu
                 Largely_Reset();
                 return;
             case ActionKind::MergeLine: // 处理J
-                for (size_t ti= 1; ti <= count; ti++)
+            {
+                size_t first_row = window_.GetCursor().row_;
+                size_t total = std::max<size_t>(2, count);
+                size_t available = buffer_.GetLineCount() - first_row;
+                if (available > 1)
                 {
-                    if (window_.GetCursor().row_ + 1 < buffer_.GetLineCount())
+                    size_t merges = std::min(total, available) - 1;
+                    size_t length_before_last = 0;
+                    for (size_t i = 0; i < merges; i++)
                     {
-                        s_line = buffer_.GetLineAt(window_.GetCursor().row_);
-                        
-                        std::string s_line2 = buffer_.GetLineAt(window_.GetCursor().row_ + 1);
-                        index = 0;
-                        while (index < s_line2.size() && (s_line2[index] == ' ' || s_line2[index] == '\t'))
-                        {
-                            index++;
-                            buffer_.EraseCharacter(window_.GetCursor().row_ + 1, index);
-                        }
-                        if (s_line.size() > 0 && s_line[s_line.size() - 1] != ' ' && s_line[s_line.size() - 1] != '\t'&&index < s_line2.size()&&s_line2[index]!=')')
-                        {
-                            buffer_.InsertCharacter(window_.GetCursor().row_, s_line.size(), ' ');
-                            s_line+=" ";
-                        }
-                        buffer_.JoinLine(window_.GetCursor().row_);
-                        window_.SetCursor(buffer_, {window_.GetCursor().row_,(s_line.size()!=0)?(s_line.size()-1):(0)}, false);
-                        Modified = true;
+                        if (i + 1 == merges)
+                            length_before_last = buffer_.GetLineAt(first_row).size();
+                        const std::string &next = buffer_.GetLineAt(first_row + 1);
+                        size_t leading = 0;
+                        while (leading < next.size() && (next[leading] == ' ' || next[leading] == '\t'))
+                            leading++;
+                        const std::string &current = buffer_.GetLineAt(first_row);
+                        bool has_content = leading < next.size();
+                        if (has_content && !current.empty() && current.back() != ' ' && current.back() != '\t' && next[leading] != ')')
+                            buffer_.InsertCharacter(first_row, current.size(), ' ');
+                        buffer_.EraseCharacters(first_row + 1, 0, leading);
+                        buffer_.JoinLine(first_row);
                     }
-                    else
-                        break;
+                    const std::string &result = buffer_.GetLineAt(first_row);
+                    size_t column = result.empty() ? 0 : std::min(length_before_last, result.size() - 1);
+                    window_.SetCursor(buffer_, {first_row, column}, false);
+                    window_.SetCurswant(result, column);
+                    DealUndoList(now_cursor);
                 }
                 Largely_Reset();
-                if (Modified)
-                    DealUndoList(now_cursor);
                 return;
+            }
             case ActionKind::InsertBefore:
                 // 进入InsertMode,Editor自己就有对应方法
                 Insert_Keys_.clear();
@@ -513,12 +516,9 @@ namespace sjtu
         {
         case ActionKind::Replace:
         {
-            size_t count{1};
-            if (editoraction_.count_.has_value())
-                count = *editoraction_.count_;
-            const Position &cursor_pos = window_.GetCursor();
-
-            if (key.code_ == KeyCode::Escape)
+            const Position cursor_pos = window_.GetCursor();
+            // 只接受可打印 ASCII 或 Tab; 其它按键(含 Esc/CR/控制键)取消整个命令
+            if (key.code_ != KeyCode::Character || !(IsPrintable(key.value_) || key.value_ == '\t'))
             {
                 Need_Arguments_ = false;
                 Largely_Reset();
@@ -526,36 +526,28 @@ namespace sjtu
             }
             if (mode_ == Mode::Normal)
             {
-                size_t line_length = buffer_.GetLineAt(cursor_pos.row_).size();
-                if (cursor_pos.column_ + count > line_length)
+                size_t count = editoraction_.count_.value_or(1);
+                if (count == 0)
+                    count = 1;
+                const std::string &line = buffer_.GetLineAt(cursor_pos.row_);
+                if (line.empty() || line.size() < cursor_pos.column_ + count)
                 {
-                    message_ = "WRONG:No Enough characters.";
+                    Need_Arguments_ = false;
+                    Largely_Reset();
                     return;
                 }
-
-                if (key.code_ == KeyCode::Character)
-                {
-                    window_.ApplyReplace(buffer_, key.value_, cursor_pos, {cursor_pos.row_, cursor_pos.column_ + count});
-                    window_.ApplyMotion(buffer_, Motion::Left, 1); // 左移一位
-                }
-                else if (key.code_ == KeyCode::Enter)
-                {
-                    size_t i = 0;
-                    while (i < count)
-                    {
-                        buffer_.SplitLine(cursor_pos.row_, cursor_pos.column_ + 1);
-                        buffer_.EraseCharacter(cursor_pos.row_, cursor_pos.column_ + 1);
-                        window_.ApplyMotion(buffer_, Motion::Go_Down_Line, 1);
-                        i++;
-                    }
-                    window_.ApplyMotion(buffer_, Motion::Go_Up_Line, 1);
-                    window_.SetCursor(buffer_, window_.GetCursor(), false);
-                    window_.EnsureCursorVisible(buffer_);
-                }
-                window_.SetCursor(buffer_, window_.GetCursor(), false);
-                window_.SetCurswant(buffer_.GetLineAt(window_.GetCursor().row_),window_.GetCursor().column_);
+                for (size_t i = 0; i < count; i++)
+                    buffer_.ReplaceCharacter(cursor_pos.row_, cursor_pos.column_ + i, key.value_);
+                Position target{cursor_pos.row_, cursor_pos.column_ + count - 1};
+                window_.SetCursor(buffer_, target, false);
+                window_.SetCurswant(buffer_.GetLineAt(target.row_), target.column_);
+                DealUndoList(now_cursor, true);
+                Need_Arguments_ = false;
+                mode_ = Mode::Normal;
+                Largely_Reset();
+                return;
             }
-            else if (mode_ == Mode::Visual)
+            if (mode_ == Mode::Visual)
             {
                 const Position &anchor_pos = window_.GetAnchor();
                 if (anchor_pos == cursor_pos)
@@ -575,7 +567,7 @@ namespace sjtu
             }
             window_.EnsureCursorVisible(buffer_);
             Need_Arguments_ = false;
-            mode_ = Mode::Normal; // 切换为普通模式
+            mode_ = Mode::Normal;
             Largely_Reset();
             DealUndoList(now_cursor);
             return;
@@ -941,7 +933,7 @@ namespace sjtu
         bool is_edit = IsCommandAbbreviation(trim_command, "edit");
         if (is_quit) // 处理quit
         {
-            if (!force_target && buffer_.IsModified())
+            if (!force_target && IsModified())
             {
                 message_ = "WARNING:No save since last change.";
                 return;
@@ -959,7 +951,7 @@ namespace sjtu
         }
         else if (is_edit)
         {
-            if (!force_target && buffer_.IsModified())
+            if (!force_target && IsModified())
             {
                 message_ = "WARNING:No save since last change.";
                 return;
@@ -970,6 +962,7 @@ namespace sjtu
             window_.EnsureCursorVisible(buffer_);
             undo_list.clear();
             undo_position_ = 0;
+            saved_node_ = 0;
             DealUndoList();
         }
         else
@@ -1338,6 +1331,17 @@ namespace sjtu
         Largely_Reset();
     }
 
+    bool Editor::IsModified() const
+    {
+        if (!undo_list.empty() && undo_position_ > 0)
+        {
+            size_t current_node = undo_position_ - 1;
+            if (!saved_node_.has_value() || *saved_node_ != current_node)
+                return true;
+        }
+        return buffer_.IsModified();
+    }
+
     bool Editor::SaveBuffer(const std::filesystem::path &path)
     {
         // 1. path为空时调用Save,否则调用SaveAs
@@ -1345,7 +1349,7 @@ namespace sjtu
         // 3. 成功后生成包含文件名和行数的提示,返回true,供wq判断是否可以退出
         try
         {
-            if (!buffer_.IsModified() && !(buffer_.GetLineCount() == 1 && buffer_.GetLineAt(0) == ""))
+            if (!IsModified() && !(buffer_.GetLineCount() == 1 && buffer_.GetLineAt(0) == ""))
             {
                 if ((buffer_.Same_path(path)))
                 {
@@ -1368,6 +1372,7 @@ namespace sjtu
             message_ = e.what();
             return false;
         }
+        saved_node_ = undo_position_ > 0 ? undo_position_ - 1 : 0;
         size_t total_lines = buffer_.GetLineCount();
         if (buffer_.GetLineAt(total_lines - 1) == "")
         {
