@@ -86,10 +86,10 @@ namespace sjtu
                 Highlight.push_back({"\x1b[104;97m", matched_cursor_});
         }
 
-        // Visual Mode 字符高亮
+        // Visual Mode 字符高亮: 使用默认前景色/背景色交换, 并包含选区内的光标字符
         const Position &cursor_pos{window.GetCursor()}, anchor_pos{window.GetAnchor()};
         std::string Line_Highlight_tag = "";
-        size_t cursor_cell_column = CursorRenderColumn(buffer.GetLineAt(cursor_pos.row_), cursor_pos.column_);
+        constexpr const char *VisualHighlightTag = "\x1b[38;2;0;0;0m\x1b[48;2;240;240;240m";
         auto AddVisualRange = [&](size_t row, size_t begin_buffer_column, size_t end_buffer_column_exclusive)
         {
             if (row >= buffer.GetLineCount())
@@ -102,12 +102,7 @@ namespace sjtu
             else
                 end_render_column = BufferColumnToRenderColumn(visual_line, std::min(end_buffer_column_exclusive, visual_line.size()));
             for (size_t column = begin_render_column; column < end_render_column; column++)
-            {
-                // Vim 的可视高亮不覆盖光标当前所在的屏幕格（Tab 上即其最后一格）
-                if (row == cursor_pos.row_ && column == cursor_cell_column)
-                    continue;
-                Highlight.push_back({"\x1b[30;47m", {row, column}});
-            }
+                Highlight.push_back({VisualHighlightTag, {row, column}});
         };
         if (state.mode_ == Mode::Visual)
         {
@@ -165,9 +160,9 @@ namespace sjtu
                 // 处理整行高亮
                 Line_Highlight_tag = "";
                 if (state.mode_ == Mode::Visual && screen_row + viewport.top_ > std::min(cursor_pos.row_, anchor_pos.row_) && screen_row + viewport.top_ < std::max(cursor_pos.row_, anchor_pos.row_))
-                    Line_Highlight_tag = "\x1b[30;47m";
+                    Line_Highlight_tag = VisualHighlightTag;
                 else if (state.mode_ == Mode::Visual_Line && screen_row + viewport.top_ >= std::min(cursor_pos.row_, anchor_pos.row_) && screen_row + viewport.top_ <= std::max(cursor_pos.row_, anchor_pos.row_))
-                    Line_Highlight_tag = "\x1b[30;47m";
+                    Line_Highlight_tag = VisualHighlightTag;
                 // 拼接整行高亮,处理字符高亮
                 line = DisplayHighlight(Highlight, line.substr(l, r - l), {screen_row + viewport.top_, l}, r - l, Line_Highlight_tag);
                 AppendClearedLine(frame, line, viewport.columns_, true);
@@ -295,15 +290,33 @@ namespace sjtu
             }
         }
         index = 0;
+        bool previous_highlighted = false;
+        std::string previous_tag;
         for (size_t i = 0; i < temporary_vector.size(); i++)
         {
-            if (temporary_vector[i] > 0)
-                Return_string += Highlight[temporary_vector[i] - 1].first;
+            bool highlighted = temporary_vector[i] > 0;
+            const std::string *tag = highlighted ? &Highlight[temporary_vector[i] - 1].first : nullptr;
+            if (highlighted)
+            {
+                if (!previous_highlighted || *tag != previous_tag)
+                {
+                    if (previous_highlighted)
+                        Return_string += "\x1b[0m";
+                    Return_string += *tag;
+                }
+            }
+            else if (previous_highlighted)
+            {
+                Return_string += "\x1b[0m";
+            }
             Return_string += temporary_string[index];
             index++;
-            if (temporary_vector[i] > 0 && (i + 1 >= temporary_vector.size() || temporary_vector[i + 1] == 0)) // 下一个字符没有高亮
-                Return_string += "\x1b[0m";
+            previous_highlighted = highlighted;
+            if (highlighted)
+                previous_tag = *tag;
         }
+        if (previous_highlighted)
+            Return_string += "\x1b[0m";
         index = 0;
         while (index < Highlight.size()) // 我们处理一下Highlight 去除已经高亮过的，防止重复访问，以节约时间
         {

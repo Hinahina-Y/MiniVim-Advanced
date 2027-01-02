@@ -9,6 +9,7 @@ Terminal封装与终端有关的系统调用,把输入字节解析成KeyEvent,�
 #include "Key.hpp"
 #include "Types.hpp"
 
+#include <deque>
 #include <optional>
 #include <string_view>
 #include <termios.h>
@@ -38,6 +39,7 @@ private:
     ScreenSize QueryCursorPosition(); //查询终端光标坐标,供获取屏幕大小的备用路径使用
 
     termios original_{}; //进入raw模式前的终端设置,用于恢复
+    std::deque<char> pending_; //ESC 前瞻读出但未组成转义序列的字节,留给后续 ReadKey
 };
 
 } // namespace sjtu

@@ -94,6 +94,12 @@ namespace sjtu
         Position insert_restore_pos_{0, 0}; // 本次 insert session 的撤销恢复位置
         bool insert_restore_custom_{false};
 
+        // 上一次可视操作（运算符结束）的模式与字符/行数，用于 [count]v / [count]V
+        bool last_visual_valid_{false};
+        Mode last_visual_mode_{Mode::Visual};
+        size_t last_visual_size_{1};
+        void RememberVisualSelection();
+
         // U 修改前的文本捕获；实际行快照存放在 Buffer 中
         std::vector<std::string> pre_edit_lines_;
         bool has_pre_edit_capture_{false};

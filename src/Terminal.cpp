@@ -79,8 +79,16 @@ KeyEvent Terminal::ReadKey() {
     if (!second.has_value()) {
         return {KeyCode::Escape, 0};
     }
+
+    // 不是 ESC [ / ESC O 开头时，读到的字节只是紧跟 Esc 的普通按键，必须放回
+    if (*second != '[' && *second != 'O') {
+        pending_.push_front(*second);
+        return {KeyCode::Escape, 0};
+    }
+
     auto third = TryReadByte();
     if (!third.has_value()) {
+        pending_.push_front(*second);
         return {KeyCode::Escape, 0};
     }
 
@@ -88,6 +96,10 @@ KeyEvent Terminal::ReadKey() {
         if (*third >= '0' && *third <= '9') {
             auto fourth = TryReadByte();
             if (!fourth.has_value() || *fourth != '~') {
+                if (fourth.has_value())
+                    pending_.push_front(*fourth);
+                pending_.push_front(*third);
+                pending_.push_front(*second);
                 return {KeyCode::Escape, 0};
             }
             switch (*third) {
@@ -104,6 +116,9 @@ KeyEvent Terminal::ReadKey() {
             case '6':
                 return {KeyCode::PageDown, 0};
             default:
+                pending_.push_front(*fourth);
+                pending_.push_front(*third);
+                pending_.push_front(*second);
                 return {KeyCode::Escape, 0};
             }
         }
@@ -122,6 +137,8 @@ KeyEvent Terminal::ReadKey() {
         case 'F':
             return {KeyCode::End, 0};
         default:
+            pending_.push_front(*third);
+            pending_.push_front(*second);
             return {KeyCode::Escape, 0};
         }
     }
@@ -134,6 +151,8 @@ KeyEvent Terminal::ReadKey() {
             return {KeyCode::End, 0};
         }
     }
+    pending_.push_front(*third);
+    pending_.push_front(*second);
     return {KeyCode::Escape, 0};
 }
 
@@ -172,6 +191,11 @@ void Terminal::ClearScreen() {
 char Terminal::ReadByte() {
     //循环读取一个字节,超时或暂时不可读时继续等,被信号中断时重试
     //其他读取错误抛出异常;这个接口用于等待用户按下一个新键
+    if (!pending_.empty()) {
+        char value = pending_.front();
+        pending_.pop_front();
+        return value;
+    }
     while (true) {
         char value = 0;
         const auto result = ::read(STDIN_FILENO, &value, 1);
@@ -183,6 +207,11 @@ char Terminal::ReadByte() {
 std::optional<char> Terminal::TryReadByte() {
     //等待后续字节最多10毫秒,超时或暂时不可读时返回nullopt,被信号中断时重试
     //它用来等待转义序列的后续字节,避免把单独按下Escape误当成永远没读完的特殊键
+    if (!pending_.empty()) {
+        char value = pending_.front();
+        pending_.pop_front();
+        return value;
+    }
     while (true) {
         pollfd fd{STDIN_FILENO, POLLIN, 0};
         const auto ready = ::poll(&fd, 1, 10);

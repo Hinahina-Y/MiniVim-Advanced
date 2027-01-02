@@ -575,13 +575,47 @@ namespace sjtu
                 editoraction_ = {};
                 return;
             case ActionKind::ShiftMode:
+            {
                 message_ = "";
-                mode_ = editoraction_.into_mode_;
+                Mode target_mode = editoraction_.into_mode_;
+                bool has_count = editoraction_.count_.has_value();
+                if (has_count && (target_mode == Mode::Visual || target_mode == Mode::Visual_Line))
+                {
+                    size_t count = *editoraction_.count_;
+                    if (count == 0)
+                        count = 1;
+                    size_t selection_size = count;
+                    if (last_visual_valid_)
+                    {
+                        target_mode = last_visual_mode_;
+                        if (last_visual_size_ > Count_MAX / count)
+                            selection_size = Count_MAX;
+                        else
+                            selection_size = last_visual_size_ * count;
+                        if (selection_size == 0)
+                            selection_size = 1;
+                    }
+                    Position anchor = window_.GetCursor();
+                    mode_ = target_mode;
+                    normal_parser_.SetMode(mode_);
+                    window_.SetAnchor(anchor);
+                    if (selection_size > 1)
+                    {
+                        if (target_mode == Mode::Visual_Line)
+                            window_.ApplyMotion(buffer_, Motion::Down, selection_size - 1);
+                        else
+                            window_.ApplyMotion(buffer_, Motion::Right, selection_size - 1);
+                    }
+                    Largely_Reset();
+                    return;
+                }
+                mode_ = target_mode;
                 normal_parser_.SetMode(mode_);
-                if (editoraction_.into_mode_ == Mode::Visual || editoraction_.into_mode_ == Mode::Visual_Line)
+                if (target_mode == Mode::Visual || target_mode == Mode::Visual_Line)
                     window_.SetAnchor(window_.GetCursor());
                 Largely_Reset();
                 return;
+            }
             case ActionKind::Search:
                 if (editoraction_.into_mode_ == Mode::CommandLine)
                 {
@@ -1174,6 +1208,42 @@ namespace sjtu
         mode_ = Mode::Normal;
     }
 
+    void Editor::RememberVisualSelection()
+    {
+        if (mode_ != Mode::Visual && mode_ != Mode::Visual_Line)
+            return;
+        Position anchor_pos = window_.GetAnchor();
+        Position cursor_pos = window_.GetCursor();
+        last_visual_mode_ = mode_;
+        if (mode_ == Mode::Visual_Line)
+        {
+            size_t first_row = std::min(anchor_pos.row_, cursor_pos.row_);
+            size_t last_row = std::max(anchor_pos.row_, cursor_pos.row_);
+            last_visual_size_ = last_row - first_row + 1;
+        }
+        else
+        {
+            Position start = anchor_pos < cursor_pos ? anchor_pos : cursor_pos;
+            Position end = anchor_pos < cursor_pos ? cursor_pos : anchor_pos;
+            size_t characters = 0;
+            if (start.row_ == end.row_)
+            {
+                characters = end.column_ - start.column_ + 1;
+            }
+            else
+            {
+                if (start.row_ < buffer_.GetLineCount())
+                    characters += buffer_.GetLineAt(start.row_).size() - start.column_ + 1;
+                for (size_t row = start.row_ + 1; row < end.row_ && row < buffer_.GetLineCount(); row++)
+                    characters += buffer_.GetLineAt(row).size() + 1;
+                if (end.row_ < buffer_.GetLineCount())
+                    characters += end.column_ + 1;
+            }
+            last_visual_size_ = characters == 0 ? 1 : characters;
+        }
+        last_visual_valid_ = true;
+    }
+
     void Editor::HandleVisual(KeyEvent key) // 处理Visual模式
     {
         EditorAction action = normal_parser_.Feed(key);
@@ -1264,7 +1334,9 @@ namespace sjtu
                 Need_Arguments_ = true; // 我们需要参数，所以这次处理不掉
                 return;
             case ActionKind::Delete:
-                if (mode_ == Mode::Visual && cursor_pos != anchor_pos)
+                RememberVisualSelection();
+                register_[editoraction_.argument_name_] = Register();
+                if (mode_ == Mode::Visual)
                 {
                     if (anchor_pos < cursor_pos)
                     {
@@ -1281,27 +1353,29 @@ namespace sjtu
                 }
                 else if (mode_ == Mode::Visual_Line)
                 {
-                    if (anchor_pos.row_ < cursor_pos.row_)
+                    size_t first_row = std::min(anchor_pos.row_, cursor_pos.row_);
+                    size_t last_row = std::max(anchor_pos.row_, cursor_pos.row_);
+                    register_[editoraction_.argument_name_].Copy_into_Reg(buffer_, first_row, last_row + 1);
+                    bool all_lines = first_row == 0 && last_row + 1 == buffer_.GetLineCount();
+                    buffer_.EraseLines(first_row, last_row + 1);
+                    if (editoraction_.into_mode_ == Mode::Insert)
                     {
-                        register_[editoraction_.argument_name_].Copy_into_Reg(buffer_, anchor_pos.row_, cursor_pos.row_ + 1);
-                        buffer_.EraseLines(anchor_pos.row_, cursor_pos.row_ + 1);
-                        if (anchor_pos.row_ > 0)
-                            window_.SetCursor(buffer_, {anchor_pos.row_ - 1, 0}, true);
-                        else
-                            window_.SetCursor(buffer_, {0, 0}, true);
+                        // Visual line change: keep an empty line at the first affected row.
+                        if (!all_lines)
+                            buffer_.InsertLines(first_row, {""});
+                        window_.SetCursor(buffer_, {first_row, 0}, true);
                     }
                     else
                     {
-                        register_[editoraction_.argument_name_].Copy_into_Reg(buffer_, cursor_pos.row_, anchor_pos.row_ + 1);
-                        buffer_.EraseLines(cursor_pos.row_, anchor_pos.row_ + 1);
-                        if (cursor_pos.row_ > 0)
-                            window_.SetCursor(buffer_, {cursor_pos.row_ - 1, 0}, true);
-                        else
-                            window_.SetCursor(buffer_, {0, 0}, true);
+                        // Visual line delete: cursor stays on the first affected row,
+                        // keeping the starting column (clamped by the new line).
+                        window_.SetCursor(buffer_, {first_row, anchor_pos.column_}, true);
                     }
                 }
                 window_.SetCursor(buffer_, window_.GetCursor(), editoraction_.into_mode_ == Mode::Insert);
                 window_.EnsureCursorVisible(buffer_);
+                if (editoraction_.into_mode_ != Mode::Insert)
+                    window_.SetCurswant(buffer_.GetLineAt(window_.GetCursor().row_), window_.GetCursor().column_);
                 mode_ = Mode::Normal;
                 if (editoraction_.into_mode_ == Mode::Insert) // change
                 {
@@ -1326,6 +1400,7 @@ namespace sjtu
             case ActionKind::Indent:
             case ActionKind::Unindent:
             {
+                RememberVisualSelection();
                 size_t first_row = std::min(cursor_pos.row_, anchor_pos.row_);
                 size_t last_row = std::max(cursor_pos.row_, anchor_pos.row_);
                 window_.ApplyIndentRange(buffer_, first_row, last_row, editoraction_.kind_ == ActionKind::Indent);
@@ -1337,22 +1412,28 @@ namespace sjtu
                 return;
             }
             case ActionKind::Copy:
-                if (mode_ == Mode::Visual && window_.GetCursor() != window_.GetAnchor())
+            {
+                RememberVisualSelection();
+                register_[editoraction_.argument_name_] = Register();
+                Position copy_cursor = selection_start;
+                if (mode_ == Mode::Visual)
                 {
-                    if (anchor_pos < cursor_pos)
-                        register_[editoraction_.argument_name_].Copy_into_Reg(buffer_, anchor_pos, {cursor_pos.row_, cursor_pos.column_ + 1});
-                    else
-                        register_[editoraction_.argument_name_].Copy_into_Reg(buffer_, cursor_pos, {anchor_pos.row_, anchor_pos.column_ + 1});
+                    Position start = anchor_pos < cursor_pos ? anchor_pos : cursor_pos;
+                    Position end = anchor_pos < cursor_pos ? cursor_pos : anchor_pos;
+                    register_[editoraction_.argument_name_].Copy_into_Reg(buffer_, start, {end.row_, end.column_ + 1});
                 }
                 else if (mode_ == Mode::Visual_Line)
                 {
-                    if (anchor_pos.row_ < cursor_pos.row_)
-                        register_[editoraction_.argument_name_].Copy_into_Reg(buffer_, anchor_pos.row_, cursor_pos.row_ + 1);
-                    else
-                        register_[editoraction_.argument_name_].Copy_into_Reg(buffer_, cursor_pos.row_, anchor_pos.row_ + 1);
+                    size_t first_row = std::min(anchor_pos.row_, cursor_pos.row_);
+                    size_t last_row = std::max(anchor_pos.row_, cursor_pos.row_);
+                    register_[editoraction_.argument_name_].Copy_into_Reg(buffer_, first_row, last_row + 1);
+                    copy_cursor = {first_row, 0};
                 }
+                window_.SetCursor(buffer_, copy_cursor, false);
+                window_.SetCurswant(buffer_.GetLineAt(window_.GetCursor().row_), window_.GetCursor().column_);
                 mode_ = Mode::Normal;
                 return;
+            }
             case ActionKind::Paste:
                 if (editoraction_.motion_.has_value() && editoraction_.type_.has_value())
                 {
@@ -1399,7 +1480,8 @@ namespace sjtu
                 Need_Arguments_ = true; // 我们需要参数，所以这次处理不掉
                 return;
             case ActionKind::Shift:
-                if (mode_ == Mode::Visual && window_.GetCursor() != window_.GetAnchor())
+                RememberVisualSelection();
+                if (mode_ == Mode::Visual)
                 {
                     if (anchor_pos < cursor_pos)
                     {
@@ -1436,12 +1518,11 @@ namespace sjtu
                         }
                     }
                 }
-                window_.SetCursor(buffer_, window_.GetCursor(), false);
+                window_.SetCursor(buffer_, selection_start, false);
+                window_.SetCurswant(buffer_.GetLineAt(window_.GetCursor().row_), window_.GetCursor().column_);
                 window_.EnsureCursorVisible(buffer_);
                 DealUndoList(selection_start);
                 mode_ = Mode::Normal;
-                Largely_Reset();
-                return;
                 Largely_Reset();
                 return;
             case ActionKind::MergeLine: // 处理J

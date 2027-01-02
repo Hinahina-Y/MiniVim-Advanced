@@ -88,6 +88,15 @@ namespace sjtu
         if (!has_pre_edit_capture_)
             return;
         auto &snapshot = buffer_.GetLineSnapshot();
+        // 普通换行/合并类编辑改变了行数时,原来的“目标行”已不能代表同一行;
+        // 不应把插入/删除前的旧行内容继续保留为 U 的基线。
+        // o/O 的特例由 line_snapshot_override_ 显式指定新行,仍然照常建立快照。
+        if (!line_snapshot_override_ && pre_edit_lines_.size() != buffer_.GetLineCount())
+        {
+            snapshot = Buffer::LineSnapshot{};
+            line_snapshot_override_ = false;
+            return;
+        }
         size_t target_row = line_snapshot_override_ ? line_snapshot_override_row_ : restore_pos.row_;
         std::string target_content;
         if (line_snapshot_override_)
