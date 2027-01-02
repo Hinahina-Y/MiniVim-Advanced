@@ -1074,12 +1074,30 @@ namespace sjtu
             force_target = true;
             trim_command = trim_command.substr(0, trim_command.size() - 1);
         }
+        std::vector<std::string> arguments;
+        for (size_t position = 0; position < argument.size();)
+        {
+            while (position < argument.size() && std::isspace(static_cast<unsigned char>(argument[position])))
+                position++;
+            if (position >= argument.size())
+                break;
+            size_t start = position;
+            while (position < argument.size() && !std::isspace(static_cast<unsigned char>(argument[position])))
+                position++;
+            arguments.push_back(argument.substr(start, position - start));
+        }
+
         bool is_quit = IsCommandAbbreviation(trim_command, "quit");
         bool is_write = IsCommandAbbreviation(trim_command, "write");
         bool is_wq = trim_command == "wq";
         bool is_edit = IsCommandAbbreviation(trim_command, "edit");
         if (is_quit) // 处理quit
         {
+            if (!arguments.empty())
+            {
+                message_ = "Error:Wrong Command!";
+                return;
+            }
             if (!force_target && IsModified())
             {
                 message_ = "WARNING:No save since last change.";
@@ -1090,7 +1108,13 @@ namespace sjtu
         }
         else if (is_write || is_wq) // 处理write
         {
-            if (SaveBuffer((std::filesystem::path)argument) && is_wq)
+            if (arguments.size() > 1)
+            {
+                message_ = "Error:Wrong Command!";
+                return;
+            }
+            std::string file = arguments.empty() ? "" : arguments[0];
+            if (SaveBuffer((std::filesystem::path)file) && is_wq)
             {
                 running_ = false;
                 return;
@@ -1098,13 +1122,24 @@ namespace sjtu
         }
         else if (is_edit)
         {
+            if (arguments.size() > 1)
+            {
+                message_ = "Error:Wrong Command!";
+                return;
+            }
+            if (arguments.empty() && !buffer_.HasFileName())
+            {
+                message_ = "Error:No File Name.";
+                return;
+            }
             if (!force_target && IsModified())
             {
                 message_ = "WARNING:No save since last change.";
                 return;
             }
+            std::string file = arguments.empty() ? "" : arguments[0];
             buffer_.mark_.Clear();
-            buffer_.EditFile(std::filesystem::path(argument));
+            buffer_.EditFile(std::filesystem::path(file));
             window_.SetCursor(buffer_,{0,0},false);
             window_.EnsureCursorVisible(buffer_);
             undo_list.clear();

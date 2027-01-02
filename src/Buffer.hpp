@@ -23,6 +23,7 @@ namespace sjtu
         std::size_t GetLineCount() const;
         const std::string &GetLineAt(std::size_t row) const;
         std::string GetDisplayName() const;
+        bool HasFileName() const { return !path_.empty(); }
         bool IsModified() const;
 
         void copyBuffer(const std::vector<std::string> &lines);
