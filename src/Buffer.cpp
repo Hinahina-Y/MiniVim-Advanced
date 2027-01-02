@@ -25,6 +25,7 @@ namespace sjtu
 
     void Buffer::ReadFile(const std::filesystem::path &path)
     {
+        ClearLineSnapshot();
         lines_.clear();
         path_ = path;
         if (path.empty())

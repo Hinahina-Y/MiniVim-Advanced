@@ -50,12 +50,25 @@ namespace sjtu
 
         Mark mark_;
 
+        // U 的行快照：每个 Buffer 独立维护一份，不按行维护历史
+        struct LineSnapshot
+        {
+            bool valid{false};
+            size_t row_{0};
+            std::string content_{};
+            size_t column_{0};
+        };
+        LineSnapshot &GetLineSnapshot() { return line_snapshot_; }
+        const LineSnapshot &GetLineSnapshot() const { return line_snapshot_; }
+        void ClearLineSnapshot() { line_snapshot_ = LineSnapshot{}; }
+
     private:
         void WriteTo(const std::filesystem::path &path) const;
         void NoExNewlineWriteTo(const std::filesystem::path &path) const;
 
         std::vector<std::string> lines_; // 文件每行的字符内容,不包含末尾换行符
         std::filesystem::path path_;     // 打开文件的路径
+        LineSnapshot line_snapshot_;
     };
 
 } // namespace sjtu

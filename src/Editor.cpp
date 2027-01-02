@@ -85,6 +85,15 @@ namespace sjtu
         editoraction_ = {};
     }
 
+    void Editor::CapturePreEditBuffer()
+    {
+        pre_edit_lines_.clear();
+        pre_edit_lines_.reserve(buffer_.GetLineCount());
+        for (size_t row = 0; row < buffer_.GetLineCount(); row++)
+            pre_edit_lines_.push_back(buffer_.GetLineAt(row));
+        has_pre_edit_capture_ = true;
+    }
+
     bool Editor::Processmacro()
     {
         while (!playback_stack_.empty())
@@ -114,6 +123,7 @@ namespace sjtu
             executing_macro_key_ = false;
             return true;
         }
+        has_pre_edit_capture_ = false;
         if (macro_has_effective_)
             DealUndoList(macro_restore_pos_, true);
         macro_has_effective_ = false;
@@ -223,8 +233,26 @@ namespace sjtu
         }
         if (motion_failed)
         {
+            has_pre_edit_capture_ = false;
             Largely_Reset();
             return;
+        }
+
+        switch (editoraction_.kind_)
+        {
+        case ActionKind::Delete:
+        case ActionKind::Paste:
+        case ActionKind::MergeLine:
+        case ActionKind::Shift:
+        case ActionKind::Indent:
+        case ActionKind::Unindent:
+        case ActionKind::InsertBefore:
+        case ActionKind::InsertAfter:
+            CapturePreEditBuffer();
+            break;
+        default:
+            has_pre_edit_capture_ = false;
+            break;
         }
 
         // 根据Action的种类调用对应模块
@@ -616,6 +644,7 @@ namespace sjtu
                 Largely_Reset();
                 return;
             }
+            CapturePreEditBuffer();
             if (mode_ == Mode::Normal)
             {
                 size_t count = editoraction_.count_.value_or(1);
@@ -624,6 +653,7 @@ namespace sjtu
                 const std::string &line = buffer_.GetLineAt(cursor_pos.row_);
                 if (line.empty() || line.size() < cursor_pos.column_ + count)
                 {
+                    has_pre_edit_capture_ = false;
                     Need_Arguments_ = false;
                     Largely_Reset();
                     return;
@@ -644,7 +674,10 @@ namespace sjtu
             {
                 const Position &anchor_pos = window_.GetAnchor();
                 if (anchor_pos == cursor_pos)
+                {
+                    has_pre_edit_capture_ = false;
                     return;
+                }
                 restore_pos = anchor_pos < cursor_pos ? anchor_pos : cursor_pos;
                 if (anchor_pos < cursor_pos)
                     window_.ApplyReplace(buffer_, key.value_, anchor_pos, {cursor_pos.row_, cursor_pos.column_ + 1});
@@ -1077,6 +1110,7 @@ namespace sjtu
             undo_list.clear();
             undo_position_ = 0;
             saved_node_ = 0;
+            has_pre_edit_capture_ = false;
             DealUndoList();
         }
         else
@@ -1122,6 +1156,23 @@ namespace sjtu
             selection_start = {std::min(anchor_pos.row_, cursor_pos.row_), 0};
         if (editoraction_.count_.has_value())
             count = *editoraction_.count_;
+
+        switch (editoraction_.kind_)
+        {
+        case ActionKind::Delete:
+        case ActionKind::Paste:
+        case ActionKind::MergeLine:
+        case ActionKind::Shift:
+        case ActionKind::Indent:
+        case ActionKind::Unindent:
+        case ActionKind::InsertBefore:
+        case ActionKind::InsertAfter:
+            CapturePreEditBuffer();
+            break;
+        default:
+            has_pre_edit_capture_ = false;
+            break;
+        }
 
         // 根据Action的种类调用对应模块
         try

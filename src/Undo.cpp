@@ -83,6 +83,23 @@ namespace sjtu
         Renew_Time();
     }
 
+    void Editor::UpdateLineSnapshotOnEdit(const Position &restore_pos)
+    {
+        if (!has_pre_edit_capture_)
+            return;
+        auto &snapshot = buffer_.GetLineSnapshot();
+        if (!snapshot.valid || snapshot.row_ != restore_pos.row_)
+        {
+            snapshot.valid = true;
+            snapshot.row_ = restore_pos.row_;
+            if (restore_pos.row_ < pre_edit_lines_.size())
+                snapshot.content_ = pre_edit_lines_[restore_pos.row_];
+            else
+                snapshot.content_.clear();
+            snapshot.column_ = restore_pos.column_;
+        }
+    }
+
     void Editor::DealUndoList(Position pos, bool force)
     {
         bool no_modified = false;
@@ -105,12 +122,36 @@ namespace sjtu
                 }
             }
         }
-        if (no_modified && !force)
+        bool command_changed = !no_modified;
+        if (has_pre_edit_capture_)
         {
-            return;
+            command_changed = false;
+            if (pre_edit_lines_.size() != buffer_.GetLineCount())
+            {
+                command_changed = true;
+            }
+            else
+            {
+                for (size_t i = 0; i < pre_edit_lines_.size(); i++)
+                {
+                    if (pre_edit_lines_[i] != buffer_.GetLineAt(i))
+                    {
+                        command_changed = true;
+                        break;
+                    }
+                }
+            }
         }
         if (!playback_stack_.empty())//宏操作整体视为一个操作
         {
+            if (!command_changed && !force)
+            {
+                has_pre_edit_capture_ = false;
+                return;
+            }
+            if (has_pre_edit_capture_)
+                UpdateLineSnapshotOnEdit(pos);
+            has_pre_edit_capture_ = false;
             if (!macro_has_effective_)
             {
                 macro_has_effective_ = true;
@@ -118,6 +159,14 @@ namespace sjtu
             }
             return;
         }
+        if (no_modified && !force)
+        {
+            has_pre_edit_capture_ = false;
+            return;
+        }
+        if (has_pre_edit_capture_ && (command_changed || force))
+            UpdateLineSnapshotOnEdit(pos);
+        has_pre_edit_capture_ = false;
         UnDo_ReDo u_r;
         u_r.Get_Do_Information(buffer_, window_);
         u_r.SetRestorePosition(pos);
@@ -219,16 +268,39 @@ namespace sjtu
     void Editor::Handle_LineUndo()
     {
         window_.Renew_Lastparser();
-        size_t undocount{1};
-        size_t previous_position = undo_position_;
-        if (undo_position_ <= 1 || undo_list.size() == 0)
+        has_pre_edit_capture_ = false;
+        Position pre_cursor = window_.GetCursor();
+        Buffer::LineSnapshot snapshot = buffer_.GetLineSnapshot();
+        if (!snapshot.valid || snapshot.row_ > buffer_.GetLineCount())
         {
+            window_.SetCurswant(buffer_.GetLineAt(pre_cursor.row_), pre_cursor.column_);
+            normal_parser_.Reset();
+            editoraction_ = {};
             return;
         }
-        buffer_.copyLine(undo_list[undo_position_-2].GetUndoLineAt(window_.GetCursor().row_),window_.GetCursor().row_);
-        window_.SetCursor(buffer_, window_.GetCursor(), false);
+
+        size_t target_row = snapshot.row_;
+        std::string pre_content;
+        if (target_row < buffer_.GetLineCount())
+            pre_content = buffer_.GetLineAt(target_row);
+        std::string restore_content = snapshot.content_;
+        size_t saved_column = snapshot.column_;
+
+        Buffer::LineSnapshot next_snapshot;
+        next_snapshot.valid = true;
+        next_snapshot.row_ = target_row;
+        next_snapshot.content_ = pre_content;
+        next_snapshot.column_ = pre_cursor.row_ == target_row ? pre_cursor.column_ : saved_column;
+
+        buffer_.copyLine(restore_content, target_row);
+        window_.SetCursor(buffer_, {target_row, saved_column}, false);
+        window_.EnsureCursorVisible(buffer_);
+        Position new_cursor = window_.GetCursor();
+        window_.SetCurswant(buffer_.GetLineAt(new_cursor.row_), new_cursor.column_);
+        buffer_.GetLineSnapshot() = next_snapshot;
+
         normal_parser_.Reset();
         editoraction_ = {};
-        DealUndoList(window_.GetCursor(), true);
+        DealUndoList(pre_cursor, true);
     }
 }
