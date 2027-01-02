@@ -93,6 +93,7 @@ namespace sjtu
         EditorAction Finish(EditorAction action, std::optional<size_t> count);
         EditorAction FinishOperator(Motion motion, ActionType type, std::optional<size_t> count);
         std::optional<size_t> PrefixCount() const;
+        std::optional<size_t> RawPrefixCount() const;
         bool InVisual() const;
 
         CountSlot prefix_count_{};

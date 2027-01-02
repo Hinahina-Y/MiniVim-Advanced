@@ -247,13 +247,13 @@ namespace sjtu
             case 'Q':
                 return Finish({ActionKind::Play, std::nullopt, std::nullopt, std::nullopt, Mode::Normal, '@'}, PrefixCount());
             case '/':
-                return Finish({ActionKind::Search, Motion::Right_allow_crossline, std::nullopt, ActionType::Ordinary, Mode::CommandLine}, PrefixCount());
+                return Finish({ActionKind::Search, Motion::Right_allow_crossline, std::nullopt, ActionType::Ordinary, Mode::CommandLine}, RawPrefixCount());
             case '?':
-                return Finish({ActionKind::Search, Motion::Left_allow_crossline, std::nullopt, ActionType::Ordinary, Mode::CommandLine}, PrefixCount());
+                return Finish({ActionKind::Search, Motion::Left_allow_crossline, std::nullopt, ActionType::Ordinary, Mode::CommandLine}, RawPrefixCount());
             case 'n':
-                return Finish({ActionKind::Search, Motion::Up, std::nullopt, ActionType::Ordinary}, PrefixCount());
+                return Finish({ActionKind::Search, Motion::Up, std::nullopt, ActionType::Ordinary}, RawPrefixCount());
             case 'N':
-                return Finish({ActionKind::Search, Motion::Down, std::nullopt, ActionType::Ordinary}, PrefixCount());
+                return Finish({ActionKind::Search, Motion::Down, std::nullopt, ActionType::Ordinary}, RawPrefixCount());
             case 'E' & 0x1FU:
                 return Finish({ActionKind::Adjust, Motion::Down, std::nullopt, ActionType::Ordinary}, PrefixCount());
             case 'Y' & 0x1FU:
@@ -421,6 +421,13 @@ namespace sjtu
         if (!prefix_count_.has_)
             return std::nullopt;
         return prefix_count_.value_;
+    }
+
+    std::optional<size_t> NormalModeParser::RawPrefixCount() const
+    {
+        if (!prefix_count_.has_)
+            return std::nullopt;
+        return prefix_count_.raw_value_;
     }
 
     bool NormalModeParser::InVisual() const

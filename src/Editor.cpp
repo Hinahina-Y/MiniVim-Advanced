@@ -109,8 +109,11 @@ namespace sjtu
         // 3. Normal模式下清除旧提示,将按键交给parser,再执行生成的Action
         if (key.IsControl('Q'))
         {
-            running_ = false;
-            return;
+            if (mode_ != Mode::CommandLine || (commandline_mode_[0] != '/' && commandline_mode_[0] != '?'))
+            {
+                running_ = false;
+                return;
+            }
         }
         if (undo_list.empty())
         {
@@ -454,6 +457,10 @@ namespace sjtu
                         commandline_mode_ = "?";
                     if (*editoraction_.motion_ == Motion::Right_allow_crossline)
                         commandline_mode_ = "/";
+                    command_ = "";
+                    command_cursor = 0;
+                    message_ = "";
+                    search_count_ = editoraction_.count_.value_or(1);
                     mode_ = Mode::CommandLine;
                     Largely_Reset();
                     return;
@@ -807,54 +814,64 @@ namespace sjtu
     void Editor::HandleCommandLine(KeyEvent key) // 主要完成输入
     {
         // 命令内容保存在command_中,不修改Buffer
-        // Escape取消命令,Enter执行命令,Backspace/Delete删除末尾字符,可打印字符追加到末尾
+        // Escape取消命令,Enter执行命令,Backspace删除末尾字符,可打印字符追加到末尾
         // 注意空命令不能再删除字符
+        const bool is_search = commandline_mode_[0] == '/' || commandline_mode_[0] == '?';
         switch (key.code_)
         {
         case KeyCode::Escape:
             LeaveCommandLine();
             return;
         case KeyCode::Enter:
-            switch (commandline_mode_[0])
+            if (commandline_mode_[0] == ':')
             {
-            case ':':
                 ExecuteCommandLine();
-                break;
-            case '/':
-                if (command_ == "")
-                    break;
-                last_search_motion = Motion::Right_allow_crossline;
-                last_search_string = command_;
-                try
+            }
+            else if (is_search)
+            {
+                const bool forward = commandline_mode_[0] == '/';
+                const Motion direction = forward ? Motion::Right_allow_crossline : Motion::Left_allow_crossline;
+                if (!command_.empty() || !last_search_string.empty())
                 {
-                    window_.ApplySearch(buffer_, *last_search_motion, last_search_string, 1);
+                    if (!command_.empty())
+                        last_search_string = command_;
+                    last_search_motion = direction;
+                    try
+                    {
+                        window_.ApplySearch(buffer_, direction, last_search_string, search_count_);
+                    }
+                    catch (const std::runtime_error &e)
+                    {
+                        message_ = e.what();
+                    }
                 }
-                catch (std::runtime_error &e)
-                {
-                    message_ = e.what();
-                }
-                break;
-            case '?':
-                if (command_ == "")
-                    break;
-                last_search_motion = Motion::Left_allow_crossline;
-                last_search_string = command_;
-                try
-                {
-                    window_.ApplySearch(buffer_, *last_search_motion, last_search_string, 1);
-                }
-                catch (std::runtime_error &e)
-                {
-                    message_ = e.what();
-                }
-                break;
-            default:
-                break;
             }
             LeaveCommandLine();
             return;
         case KeyCode::Backspace:
+            if (is_search)
+            {
+                if (!command_.empty())
+                {
+                    command_.pop_back();
+                    command_cursor = command_.size();
+                }
+                break;
+            }
+            if (command_cursor != 0)
+            {
+                command_.erase(command_.begin() + command_cursor - 1);
+                command_cursor -= 1;
+            }
+            else if (command_.empty())
+            {
+                LeaveCommandLine();
+                return;
+            }
+            break;
         case KeyCode::Delete:
+            if (is_search)
+                break;
             if (command_cursor != 0)
             {
                 command_.erase(command_.begin() + command_cursor - 1);
@@ -867,20 +884,24 @@ namespace sjtu
             }
             break;
         case KeyCode::Character:
+            if (is_search && !IsPrintable(key.value_))
+                break;
             command_.insert(command_.begin() + command_cursor, key.value_);
             command_cursor++;
             break;
         case KeyCode::ArrowLeft:
+            if (is_search)
+                break;
             if (command_cursor != 0)
-            {
                 command_cursor--;
-            }
             break;
         case KeyCode::ArrowRight:
+            if (is_search)
+                break;
             if (command_cursor != command_.size())
-            {
                 command_cursor++;
-            }
+            break;
+        default:
             break;
         }
     }
@@ -964,6 +985,7 @@ namespace sjtu
         // 恢复Normal模式并清空正在输入的命令
         command_ = "";
         command_cursor = 0;
+        search_count_ = 1;
         mode_ = Mode::Normal;
     }
 

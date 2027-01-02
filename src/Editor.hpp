@@ -102,6 +102,7 @@ namespace sjtu
         //用于搜索
         std::optional<Motion> last_search_motion{};
         std::string last_search_string{""};
+        size_t search_count_{1};
 
         //std::string LineUndo_;//for U
         //Position LineUndo_cursor_;

@@ -137,6 +137,60 @@ namespace sjtu
             if (new_width > 0)
                 buffer.InsertCharacters(row, 0, ' ', new_width);
         }
+
+        std::vector<Position> CollectSearchMatches(const Buffer &buffer, const std::string &pattern)
+        {
+            std::vector<Position> matches;
+            if (pattern.empty())
+                return matches;
+            for (size_t row = 0; row < buffer.GetLineCount(); row++)
+            {
+                const std::string &line = buffer.GetLineAt(row);
+                size_t start = 0;
+                while (start < line.size())
+                {
+                    size_t found = line.find(pattern, start);
+                    if (found == std::string::npos)
+                        break;
+                    matches.push_back({row, found});
+                    start = found + 1;
+                }
+            }
+            return matches;
+        }
+
+        Position SelectSearchMatch(const std::vector<Position> &matches, const Position &cursor, Motion motion, size_t count)
+        {
+            const size_t total = matches.size();
+            std::vector<size_t> order;
+            order.reserve(total);
+            if (motion == Motion::Right_allow_crossline)
+            {
+                for (size_t i = 0; i < total; i++)
+                    if (cursor < matches[i])
+                        order.push_back(i);
+                for (size_t i = 0; i < total; i++)
+                    if (matches[i] < cursor)
+                        order.push_back(i);
+                for (size_t i = 0; i < total; i++)
+                    if (matches[i] == cursor)
+                        order.push_back(i);
+            }
+            else
+            {
+                for (size_t i = total; i-- > 0;)
+                    if (matches[i] < cursor)
+                        order.push_back(i);
+                for (size_t i = total; i-- > 0;)
+                    if (cursor < matches[i])
+                        order.push_back(i);
+                for (size_t i = total; i-- > 0;)
+                    if (matches[i] == cursor)
+                        order.push_back(i);
+            }
+            size_t wanted = (count == 0 ? 1 : count) - 1;
+            return matches[order[wanted % total]];
+        }
     } // namespace
 
     void Window::Resize(ScreenSize terminal_size)
@@ -791,57 +845,20 @@ namespace sjtu
 
     Position Window::String_searching(const Buffer &buffer, Motion motion, std::string search_string)
     {
-        Window temporary_window;
-        temporary_window.SetCursor(buffer, cursor_, true);
-        std::string_view line;
-        if (motion == Motion::Left_allow_crossline)
-        {
-            line = buffer.GetLineAt(temporary_window.cursor_.row_);
-            size_t findindex = line.find(search_string);
-            if (findindex != line.npos || findindex < temporary_window.cursor_.column_)
-                return {temporary_window.cursor_.row_, findindex};
-            while (temporary_window.cursor_.row_ > 0)
-            {
-                temporary_window.cursor_.row_--;
-                line = buffer.GetLineAt(temporary_window.cursor_.row_);
-                findindex = line.find(search_string);
-                if (findindex != line.npos)
-                    return {temporary_window.cursor_.row_, findindex};
-            }
-        }
-        else if (motion == Motion::Right_allow_crossline)
-        {
-            line = buffer.GetLineAt(temporary_window.cursor_.row_).substr(temporary_window.cursor_.column_ + 1);
-            size_t findindex = line.find(search_string);
-            if (findindex != line.npos)
-                return {temporary_window.cursor_.row_, findindex + temporary_window.cursor_.column_ + 1};
-            while (temporary_window.cursor_.row_ + 1 < buffer.GetLineCount())
-            {
-                temporary_window.cursor_.row_++;
-                line = buffer.GetLineAt(temporary_window.cursor_.row_);
-                findindex = line.find(search_string);
-                if (findindex != line.npos)
-                    return {temporary_window.cursor_.row_, findindex};
-            }
-        }
-        return {buffer.GetLineCount(), 0};
+        std::vector<Position> matches = CollectSearchMatches(buffer, search_string);
+        if (matches.empty())
+            return {buffer.GetLineCount(), 0};
+        return SelectSearchMatch(matches, cursor_, motion, 1);
     }
 
     void Window::ApplySearch(Buffer &buffer, Motion motion, std::string search_string, size_t count)
     {
-        bool has_find = false;
-        while (count--)
-        {
-            Position find_pos = String_searching(buffer, motion, search_string);
-            if (find_pos.row_ != buffer.GetLineCount())
-                SetCursor(buffer, find_pos, false);
-            else if (!has_find)
-                throw std::runtime_error("Error:Patterns could not be found!");
-            else
-                return;
-            has_find = true;
-        }
-        return;
+        std::vector<Position> matches = CollectSearchMatches(buffer, search_string);
+        if (matches.empty())
+            throw std::runtime_error("Error:Patterns could not be found!");
+        Position find_pos = SelectSearchMatch(matches, cursor_, motion, count);
+        SetCursor(buffer, find_pos, false);
+        SetCurswant(buffer.GetLineAt(find_pos.row_), find_pos.column_);
     }
 
     void Window::EnsureCursorVisible(const Buffer &buffer)
