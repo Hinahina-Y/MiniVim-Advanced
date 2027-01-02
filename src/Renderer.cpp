@@ -221,7 +221,6 @@ namespace sjtu
         {
             cursor_row = viewport.rows_;
             cursor_column = 1 + BufferColumnToRenderColumn(state.command_, state.command_cursor);
-            show_cursor_pos = std::to_string(BufferColumnToRenderColumn(state.command_, state.command_cursor) + 1) + "  "; // 进行展示光标位置
         }
         else
         {
@@ -230,19 +229,22 @@ namespace sjtu
             show_cursor_pos = std::to_string(cursor_pos.row_ + 1) + "," + std::to_string(cursor_column + viewport.left_ + 1) + "  "; // 进行展示光标位置
         }
 
-        if (bottom.size() + show_cursor_pos.size() + bottomvalue.size() >= viewport.columns_)
+        if (!show_cursor_pos.empty())
         {
-            if (bottom.size() + 4 + show_cursor_pos.size() < viewport.columns_)
-                AppendClearedLine(frame, "    " + show_cursor_pos, width, false);
-        }
-        else // 处理尾部对齐
-        {
-            size_t spacenum = viewport.columns_ - bottom.size() - show_cursor_pos.size() - bottomvalue.size();
-            while (spacenum--)
-                bottomvalue = " " + bottomvalue;
-            frame += "\x1b[94m";
-            AppendClearedLine(frame, bottomvalue + show_cursor_pos, width, false);
-            frame += "\x1b[39m";
+            if (bottom.size() + show_cursor_pos.size() + bottomvalue.size() >= viewport.columns_)
+            {
+                if (bottom.size() + 4 + show_cursor_pos.size() < viewport.columns_)
+                    AppendClearedLine(frame, "    " + show_cursor_pos, width, false);
+            }
+            else // 处理尾部对齐
+            {
+                size_t spacenum = viewport.columns_ - bottom.size() - show_cursor_pos.size() - bottomvalue.size();
+                while (spacenum--)
+                    bottomvalue = " " + bottomvalue;
+                frame += "\x1b[94m";
+                AppendClearedLine(frame, bottomvalue + show_cursor_pos, width, false);
+                frame += "\x1b[39m";
+            }
         }
 
         frame += CursorSequence(cursor_row + 1, cursor_column + 1);
