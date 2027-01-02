@@ -54,11 +54,10 @@ namespace sjtu
         while (running_)
         {
             RefreshScreen();
-            if (playing_name.has_value() && playing_times > 0) // 执行宏
+            if (!playback_stack_.empty()) // 执行宏
             {
                 if (Processmacro())
                     continue;
-                DealUndoList(last_cursor_);
             }
             ProcessKey(terminal_.ReadKey());
         }
@@ -88,18 +87,38 @@ namespace sjtu
 
     bool Editor::Processmacro()
     {
-        if (playing_register.Finished())
+        while (!playback_stack_.empty())
         {
-            playing_register.Reset_ptr();
-            playing_times--;
-            if (playing_times == 0)
+            PlaybackFrame &frame = playback_stack_.back();
+            if (frame.keys.empty())
             {
-                playing_name = std::nullopt;
-                return false;
+                playback_stack_.pop_back();
+                continue;
             }
+            if (frame.index >= frame.keys.size())
+            {
+                frame.index = 0;
+                if (frame.remaining > 1)
+                {
+                    frame.remaining--;
+                }
+                else
+                {
+                    playback_stack_.pop_back();
+                    continue;
+                }
+            }
+            KeyEvent key = frame.keys[frame.index++];
+            executing_macro_key_ = true;
+            ProcessKey(key);
+            executing_macro_key_ = false;
+            return true;
         }
-        ProcessKey(playing_register.Get_key());
-        return true;
+        if (macro_has_effective_)
+            DealUndoList(macro_restore_pos_, true);
+        macro_has_effective_ = false;
+        macro_restore_pos_ = {0, 0};
+        return false;
     }
 
     void Editor::ProcessKey(KeyEvent key)
@@ -119,7 +138,7 @@ namespace sjtu
         {
             DealUndoList();
         }
-        if (recording_name.has_value())
+        if (recording_name.has_value() && !executing_macro_key_)
         {
             recording_register_.Record_key(key); // 录制
         }
@@ -381,6 +400,7 @@ namespace sjtu
                 {
                     recording_register_.Remove_back();
                     register_[*recording_name].addRegister(std::move(recording_register_));
+                    last_recorded_name = recording_name;
                     recording_name = std::nullopt;
                     Largely_Reset();
                 }
@@ -670,55 +690,60 @@ namespace sjtu
             return;
 
         case ActionKind::Recording:
-            if (key.code_ != KeyCode::Character)
-            {
-                Largely_Reset();
-                return;
-            }
             Largely_Reset();
+            Need_Arguments_ = false;
+            if (key.code_ != KeyCode::Character || key.value_ < 'a' || key.value_ > 'z')
+                return;
             recording_name = key.value_;
             recording_register_.ClearRecord();
-            Need_Arguments_ = false;
             return;
         case ActionKind::Play:
-            if (key.code_ != KeyCode::Character)
-            {
-                Largely_Reset();
-                return;
-            }
+        {
+            const bool is_q = editoraction_.argument_name_ == '@';
+            size_t times = 1;
+            if (editoraction_.count_.has_value() && *editoraction_.count_ > 0)
+                times = *editoraction_.count_;
+            Largely_Reset();
             Need_Arguments_ = false;
-            playing_times = 1;
-            if (editoraction_.count_.has_value())
+            if (key.code_ != KeyCode::Character)
+                return;
+            std::optional<char> target;
+            if (is_q)
             {
-                playing_times = *editoraction_.count_;
-            }
-            if (key.value_ == '@')
-            {
-                if (last_playing_name.has_value())
-                {
-                    playing_name = last_playing_name;
-                }
-                else
-                {
+                if (!last_recorded_name.has_value())
                     return;
-                }
+                target = *last_recorded_name;
+            }
+            else if (key.value_ == '@')
+            {
+                if (!last_playing_name.has_value())
+                    return;
+                target = *last_playing_name;
             }
             else
             {
-                last_playing_name = playing_name;
-                playing_name = key.value_;
+                if (key.value_ < 'a' || key.value_ > 'z')
+                    return;
+                target = key.value_;
             }
-            if (register_.find(*playing_name) == register_.end())
-            {
-                playing_name = std::nullopt;
-                playing_times = 0;
+            auto it = register_.find(*target);
+            if (it == register_.end())
                 return;
+            std::vector<KeyEvent> keys = it->second.GetPlaybackKeys();
+            if (keys.empty())
+                return;
+            if (playback_stack_.empty())
+            {
+                macro_has_effective_ = false;
+                macro_restore_pos_ = {0, 0};
             }
-            playing_register = register_[*playing_name];
-            playing_register.Reset_ptr();
-            last_cursor_ = window_.GetCursor();
-            Largely_Reset();
+            PlaybackFrame frame;
+            frame.keys = std::move(keys);
+            frame.remaining = times;
+            playback_stack_.push_back(std::move(frame));
+            last_playing_name = target;
             return;
+        }
         }
     }
 
@@ -1219,6 +1244,7 @@ namespace sjtu
                 {
                     recording_register_.Remove_back();
                     register_[*recording_name].addRegister(std::move(recording_register_));
+                    last_recorded_name = recording_name;
                     recording_name = std::nullopt;
                     Largely_Reset();
                 }

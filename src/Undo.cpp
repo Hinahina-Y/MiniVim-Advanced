@@ -85,10 +85,6 @@ namespace sjtu
 
     void Editor::DealUndoList(Position pos, bool force)
     {
-        if(playing_name.has_value()&&playing_times>0)//宏操作整体视为一个操作
-        {
-            return;
-        }
         bool no_modified = false;
         if (!undo_list.empty())
         {
@@ -111,6 +107,15 @@ namespace sjtu
         }
         if (no_modified && !force)
         {
+            return;
+        }
+        if (!playback_stack_.empty())//宏操作整体视为一个操作
+        {
+            if (!macro_has_effective_)
+            {
+                macro_has_effective_ = true;
+                macro_restore_pos_ = pos;
+            }
             return;
         }
         UnDo_ReDo u_r;

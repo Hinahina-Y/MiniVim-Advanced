@@ -94,10 +94,20 @@ namespace sjtu
 
         //以下是寄存器内容，用于复制黏贴
         std::map<char,Register> register_;
-        Register recording_register_,playing_register;//分别是q和@
-        std::optional<char> recording_name,playing_name;
-        size_t playing_times;
+        struct PlaybackFrame
+        {
+            std::vector<KeyEvent> keys;
+            size_t index{0};
+            size_t remaining{1};
+        };
+        Register recording_register_; // q 录制中的按键
+        std::optional<char> recording_name;
+        std::vector<PlaybackFrame> playback_stack_;
         std::optional<char> last_playing_name;
+        std::optional<char> last_recorded_name;
+        bool executing_macro_key_{false};
+        bool macro_has_effective_{false};
+        Position macro_restore_pos_{0, 0};
 
         //记录修改前的光标位置
         Position last_cursor_;

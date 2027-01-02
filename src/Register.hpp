@@ -27,6 +27,7 @@ namespace sjtu
         std::vector<std::string> reg2_{}; // 字符寄存器
         RegKind reg_kind{0};//1 motion 2 char 3 line
         size_t reg1_ptr{0};
+        std::vector<std::string> MacroTextLines() const;
         void set_reg_kind(RegKind kind);
         void paste_outo_buffer(Buffer &buffer,Window &window,Position start_pos,size_t count) const;
         void PlaceLinewiseCursor(Buffer &buffer,Window &window,size_t row);
@@ -37,6 +38,7 @@ namespace sjtu
         void Copy_into_Reg(const Buffer &buffer,Position start_pos,Position end_pos);
         void Copy_into_Reg(const Buffer &buffer,size_t row_up,size_t row_down);
         bool Copy_into_Reg(const std::vector<std::string> &lines);//一个预留函数，暂时用处不大
+        std::vector<KeyEvent> GetPlaybackKeys() const;
         void Record_key(KeyEvent key);
         KeyEvent Get_key();
         bool Finished();

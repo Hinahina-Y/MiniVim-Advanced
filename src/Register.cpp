@@ -89,6 +89,57 @@ namespace sjtu
         }
     }
 
+    std::vector<KeyEvent> Register::GetPlaybackKeys() const
+    {
+        if (reg_kind == RegKind::MotionReg)
+            return reg1_;
+        std::vector<KeyEvent> keys;
+        for (size_t line = 0; line < reg2_.size(); line++)
+        {
+            for (char c : reg2_[line])
+            {
+                if (c == '\n' || c == '\r')
+                    keys.push_back({KeyCode::Enter, 0});
+                else if (c == '\x1b')
+                    keys.push_back({KeyCode::Escape, 0});
+                else if (c == '\x7f' || c == '\b')
+                    keys.push_back({KeyCode::Backspace, 0});
+                else
+                    keys.push_back(KeyEvent::Character(c));
+            }
+            if (line + 1 < reg2_.size() || reg_kind == RegKind::lineReg)
+                keys.push_back({KeyCode::Enter, 0});
+        }
+        return keys;
+    }
+
+    std::vector<std::string> Register::MacroTextLines() const
+    {
+        std::vector<std::string> lines(1);
+        for (const KeyEvent &key : reg1_)
+        {
+            switch (key.code_)
+            {
+            case KeyCode::Character:
+                lines.back().push_back(key.value_);
+                break;
+            case KeyCode::Enter:
+                lines.emplace_back();
+                break;
+            case KeyCode::Escape:
+                lines.back().push_back('\x1b');
+                break;
+            case KeyCode::Backspace:
+            case KeyCode::Delete:
+                lines.back().push_back('\x7f');
+                break;
+            default:
+                break;
+            }
+        }
+        return lines;
+    }
+
     bool Register::Execute_copy(Buffer &buffer, Window &window, EditorAction editoraction)
     {
         Window temporary_window = window;
@@ -259,6 +310,16 @@ namespace sjtu
 
     void Register::Execute_paste(Buffer &buffer, Window &window, EditorAction editoraction)
     {
+        if (reg_kind == RegKind::MotionReg)
+        {
+            if (reg1_.empty())
+                return;
+            Register temporary;
+            temporary.reg_kind = RegKind::charReg;
+            temporary.reg2_ = MacroTextLines();
+            temporary.Execute_paste(buffer, window, editoraction);
+            return;
+        }
         size_t count = {1};
         if (editoraction.count_.has_value())
             count = *editoraction.count_;
@@ -313,7 +374,9 @@ namespace sjtu
     void Register::ClearRecord()
     {
         reg1_.clear();
+        reg2_.clear();
         reg1_ptr = 0;
+        reg_kind = RegKind::MotionReg;
     }
 
     void Register::Remove_back()
@@ -330,12 +393,15 @@ namespace sjtu
         {
             reg_kind = RegKind::MotionReg;
             reg1_ = std::move(register1.reg1_);
+            reg2_.clear();
             reg1_ptr = 0;
         }
         else
         {
             reg_kind = register1.reg_kind;
             reg2_ = std::move(register1.reg2_);
+            reg1_.clear();
+            reg1_ptr = 0;
         }
     }
 
